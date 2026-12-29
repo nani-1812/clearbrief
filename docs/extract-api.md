@@ -78,7 +78,9 @@ Input rules:
 ```
 
 ### Field Rules
-- **`category`**: `deliverable` | `feature` | `constraint` | `date` | `responsibility` | `content` | `definition_of_done`
+- **`category`**: `deliverable` | `pages` | `feature` | `constraint` | `date` | `responsibility` | `content` | `definition_of_done`
+  - Stated page counts or page names go under `pages`.
+  - Style words such as `simple` or `modern` go under `constraint` (not `feature`).
 - **`status`**: `confirmed` | `unclear` | `missing`
 - **`confirmed` / `unclear` items**: must include a non-empty verbatim `quote` copied from `original_message`.
 - **`missing` items**: always have `quote: ""` and `text: "To be confirmed"`.
@@ -98,10 +100,11 @@ The API never falls back to mock data on error.
 ## Validation Pipeline (in order)
 
 1. **Request validation (Pydantic):** rejects empty/whitespace-only and `> 5000` char messages.
-2. **Gemini structured JSON call (`google-genai`):** treats the pasted message as untrusted data inside `<client_message>...</client_message>`, instructs the model never to invent requirements, marks vague words (`modern`, `simple`, `ASAP`, `quickly`) as `unclear`, and marks absent core fields (`deliverable`, `feature`, `content`, `date`, `definition_of_done`) as `missing`.
+2. **Gemini structured JSON call (`google-genai`):** treats the pasted message as untrusted data inside `<client_message>...</client_message>`, instructs the model never to invent requirements, places page counts/names in `pages`, treats style words (`simple`, `modern`) as `constraint` (not `feature`), marks vague words (`modern`, `simple`, `ASAP`, `quickly`) as `unclear`, and marks absent core fields (`pages`, `feature`, `content`, `date`, `definition_of_done`) as `missing`.
 3. **Output validation + 1 retry (Pydantic):** validates JSON against `LLMExtractResult` / `LLMItem`. On invalid JSON or schema errors, retries once with the validation error feedback; if the second attempt also fails, returns HTTP `502`.
 4. **Quote check (Python):** normalizes case, curly apostrophes (`’` → `'`), and extra whitespace. Any `confirmed`/`unclear` item whose quote is not found in `original_message` is moved to `rejected`.
 5. **Negation check (Python, English-only):** splits `original_message` into sentence/clause chunks at `. ! ? ;`, newlines, and whole-word `but`. Matches whole words (`no`, `not`, `without`, `never`, `cannot`, `nor`, `none`, `dont`, `doesnt`, `cant`, `wont`, `isnt`, and any word ending in `n't`, handling both `'` and `’`) in both the source sentence and the item's `text`. If they disagree on negation, sets `status` to `"unclear"` and attaches a `warning`. Note: this heuristic check only handles **English** negations.
+6. **Missing-details check (Python):** after all quote and negation checks finish, if there is no verified item for any of `pages`, `feature`, `content`, `date`, or `definition_of_done`, Python appends a `missing` item with `text: "To be confirmed"` and `quote: ""`.
 
 ## Local Run & Tests
 

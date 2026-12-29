@@ -6,6 +6,7 @@ MAX_MESSAGE_LENGTH = 5000
 
 Category = Literal[
     "deliverable",
+    "pages",
     "feature",
     "constraint",
     "date",
@@ -35,8 +36,10 @@ class ExtractRequest(BaseModel):
 class LLMItem(BaseModel):
     category: Category = Field(
         description=(
-            "One of: deliverable, feature, constraint, date, responsibility, "
-            "content, definition_of_done."
+            "One of: deliverable, pages, feature, constraint, date, "
+            "responsibility, content, definition_of_done. "
+            "Stated page counts or page names go in 'pages'. "
+            "Style words like 'simple' or 'modern' go in 'constraint', not 'feature'."
         )
     )
     text: str = Field(

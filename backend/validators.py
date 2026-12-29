@@ -1,6 +1,14 @@
 import re
 
-from schemas import ExtractedItem, LLMItem, RejectedItem
+from schemas import Category, ExtractedItem, LLMItem, RejectedItem
+
+REQUIRED_CATEGORIES: tuple[Category, ...] = (
+    "pages",
+    "feature",
+    "content",
+    "date",
+    "definition_of_done",
+)
 
 SENTENCE_SPLIT_PATTERN = re.compile(r"[.!?;]+|\r?\n+|\bbut\b", re.IGNORECASE)
 NEGATION_PATTERN = re.compile(
@@ -143,5 +151,18 @@ def verify_and_validate_items(
                 warning=warning,
             )
         )
+
+    present_categories = {item.category for item in verified_items}
+    for category in REQUIRED_CATEGORIES:
+        if category not in present_categories:
+            verified_items.append(
+                ExtractedItem(
+                    category=category,
+                    text="To be confirmed",
+                    status="missing",
+                    quote="",
+                    warning=None,
+                )
+            )
 
     return verified_items, rejected_items

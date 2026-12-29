@@ -8,9 +8,10 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from extractor import ExtractionError, extract_with_retry
+from extractor import SYSTEM_INSTRUCTION, ExtractionError, extract_with_retry
 from schemas import LLMItem
 from validators import (
+    REQUIRED_CATEGORIES,
     find_negation_words,
     quote_exists_in_message,
     split_sentences,
@@ -32,10 +33,11 @@ def test_no_login_needed_never_confirmed_as_login_required():
     verified, rejected = verify_and_validate_items(message, items)
 
     assert rejected == []
-    assert len(verified) == 1
-    assert verified[0].status == "unclear"
-    assert verified[0].warning is not None
-    assert "no" in verified[0].warning.lower()
+    login_items = [item for item in verified if item.quote == "No login needed"]
+    assert len(login_items) == 1
+    assert login_items[0].status == "unclear"
+    assert login_items[0].warning is not None
+    assert "no" in login_items[0].warning.lower()
 
 
 def test_made_up_quote_is_rejected():
@@ -51,11 +53,16 @@ def test_made_up_quote_is_rejected():
 
     verified, rejected = verify_and_validate_items(message, items)
 
-    assert verified == []
     assert len(rejected) == 1
     assert rejected[0].text == "Online payment checkout"
     assert rejected[0].quote == "Include Stripe payment checkout"
     assert "not exist" in rejected[0].reason.lower() or "not found" in rejected[0].reason.lower()
+    # Because the only 'feature' item was rejected, Python marks 'feature' missing.
+    assert [item.category for item in verified] == list(REQUIRED_CATEGORIES)
+    assert all(
+        item.status == "missing" and item.text == "To be confirmed" and item.quote == ""
+        for item in verified
+    )
 
 
 def test_notification_is_not_read_as_no_or_not():
@@ -73,9 +80,10 @@ def test_notification_is_not_read_as_no_or_not():
     verified, rejected = verify_and_validate_items(message, items)
 
     assert rejected == []
-    assert len(verified) == 1
-    assert verified[0].status == "confirmed"
-    assert verified[0].warning is None
+    feature_items = [item for item in verified if item.quote]
+    assert len(feature_items) == 1
+    assert feature_items[0].status == "confirmed"
+    assert feature_items[0].warning is None
 
 
 def test_quote_check_ignores_case_and_extra_whitespace():
@@ -226,8 +234,11 @@ def test_extract_with_retry_retries_once_on_invalid_output():
     assert len(calls) == 2
     assert calls[0] is None
     assert calls[1] is not None
-    assert len(result.items) == 1
-    assert result.items[0].status == "confirmed"
+    quoted_items = [item for item in result.items if item.quote]
+    assert len(quoted_items) == 1
+    assert quoted_items[0].status == "confirmed"
+    missing_categories = {item.category for item in result.items if item.status == "missing"}
+    assert missing_categories == set(REQUIRED_CATEGORIES)
 
 
 def test_extract_with_retry_raises_clear_error_after_second_invalid_output():
@@ -251,3 +262,80 @@ def test_cors_origin_parsing_defaults_and_env():
         "https://app.example.com",
         "https://preview.example.com",
     ]
+
+
+def test_pages_category_and_style_constraints_are_supported():
+    message = "We need 5 pages (Home, Menu, Story, Catering, Contact). Make it modern and simple."
+    items = [
+        LLMItem(
+            category="pages",
+            text="5 pages: Home, Menu, Story, Catering, Contact",
+            status="confirmed",
+            quote="5 pages (Home, Menu, Story, Catering, Contact)",
+        ),
+        LLMItem(
+            category="constraint",
+            text="Modern and simple style",
+            status="unclear",
+            quote="Make it modern and simple",
+        ),
+    ]
+
+    verified, rejected = verify_and_validate_items(message, items)
+
+    assert rejected == []
+    assert verified[0].category == "pages"
+    assert verified[0].status == "confirmed"
+    assert verified[1].category == "constraint"
+    assert verified[1].status == "unclear"
+    assert "style words" in SYSTEM_INSTRUCTION.lower()
+    assert "not features" in SYSTEM_INSTRUCTION.lower()
+
+    missing_categories = {item.category for item in verified if item.status == "missing"}
+    assert missing_categories == {"feature", "content", "date", "definition_of_done"}
+
+
+def test_missing_details_backstop_does_not_duplicate_present_categories():
+    message = (
+        "5 pages (Home, Menu, About, Contact, Catering). "
+        "Include a contact form. We will send photos and text. "
+        "Launch by Nov 10. Done when all forms send emails."
+    )
+    items = [
+        LLMItem(
+            category="pages",
+            text="5 pages",
+            status="confirmed",
+            quote="5 pages (Home, Menu, About, Contact, Catering)",
+        ),
+        LLMItem(
+            category="feature",
+            text="Contact form",
+            status="confirmed",
+            quote="Include a contact form",
+        ),
+        LLMItem(
+            category="content",
+            text="Client provides photos and text",
+            status="confirmed",
+            quote="We will send photos and text",
+        ),
+        LLMItem(
+            category="date",
+            text="Launch by Nov 10",
+            status="confirmed",
+            quote="Launch by Nov 10",
+        ),
+        LLMItem(
+            category="definition_of_done",
+            text="All forms send emails",
+            status="confirmed",
+            quote="Done when all forms send emails",
+        ),
+    ]
+
+    verified, rejected = verify_and_validate_items(message, items)
+
+    assert rejected == []
+    assert len(verified) == 5
+    assert all(item.status == "confirmed" for item in verified)
