@@ -32,6 +32,49 @@ class ExtractRequest(BaseModel):
         return value
 
 
+class LLMItem(BaseModel):
+    category: Category = Field(
+        description=(
+            "One of: deliverable, feature, constraint, date, responsibility, "
+            "content, definition_of_done."
+        )
+    )
+    text: str = Field(
+        description=(
+            "Concise statement of what the client said. Must be exactly "
+            "'To be confirmed' when status is 'missing'."
+        )
+    )
+    status: Status = Field(
+        description="One of: confirmed, unclear, missing."
+    )
+    quote: str = Field(
+        description=(
+            "Exact quote copied verbatim from the client message for confirmed "
+            "and unclear items. Must be '' (empty string) when status is 'missing'."
+        )
+    )
+
+    @model_validator(mode="after")
+    def validate_status_rules(self) -> "LLMItem":
+        if self.status in ("confirmed", "unclear") and not self.quote.strip():
+            raise ValueError(
+                f"Items with status '{self.status}' must include an exact quote."
+            )
+        if self.status == "missing":
+            if self.quote != "":
+                raise ValueError("Missing items must have an empty quote.")
+            if self.text != "To be confirmed":
+                raise ValueError("Missing items must have text 'To be confirmed'.")
+        return self
+
+
+class LLMExtractResult(BaseModel):
+    items: list[LLMItem] = Field(
+        description="List of extracted requirement items grounded in the client message."
+    )
+
+
 class ExtractedItem(BaseModel):
     category: Category
     text: str
