@@ -1,0 +1,152 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+
+export default function LoginPage() {
+  const [mode, setMode] = useState('login'); // 'login' | 'signup'
+  const [email, setEmail] = useState('maya@clearbrief.studio');
+  const [password, setPassword] = useState('••••••••••••');
+  const [fullName, setFullName] = useState('');
+  const { login, signup } = useApp();
+  const navigate = useNavigate();
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (mode === 'login') {
+      login(email);
+    } else {
+      signup(email);
+    }
+    navigate('/projects');
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-gutter-xl">
+      {/* Left column: Welcome headline + doodle */}
+      <div className="lg:col-span-6 flex flex-col items-start gap-gutter-lg">
+        <h1 className="font-display text-display-lg-mobile md:text-display-lg rich-ink">
+          {mode === 'login' ? (
+            <>
+              Welcome back to
+              <br />
+              your <span className="italic rich-accent-orange-text">clear</span> workspace.
+            </>
+          ) : (
+            <>
+              Create your
+              <br />
+              <span className="italic rich-accent-orange-text">clear</span> workspace.
+            </>
+          )}
+        </h1>
+        <p className="font-body text-body-lg rich-ink-muted max-w-md">
+          Sign in to review client requests, approve evidence-backed briefs, and track scope changes.
+        </p>
+
+        {/* Doodle Character */}
+        <svg
+          viewBox="0 0 220 150"
+          className="w-52 h-auto mt-2"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <line x1="15" y1="138" x2="205" y2="138" stroke="#08132B" strokeOpacity="0.35" strokeWidth="1.5" strokeDasharray="4 4" />
+          <circle cx="110" cy="82" r="46" fill="#F9D8C9" fillOpacity="0.7" />
+          <circle cx="110" cy="48" r="20" fill="#FAF4E8" stroke="#08132B" strokeWidth="2.2" />
+          <path d="M92 42 C94 28 126 28 128 42" fill="#08132B" />
+          <circle cx="103" cy="48" r="1.8" fill="#08132B" />
+          <circle cx="117" cy="48" r="1.8" fill="#08132B" />
+          <path d="M103 56 Q110 62 117 56" stroke="#08132B" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M88 74 C88 67 132 67 132 74 L134 114 C122 118 98 118 86 114 Z" fill="#154E5C" stroke="#08132B" strokeWidth="2.2" />
+          <path d="M96 71 Q110 80 124 71" stroke="#B83B0A" strokeWidth="2.2" strokeLinecap="round" />
+          <line x1="100" y1="116" x2="98" y2="136" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+          <line x1="120" y1="116" x2="122" y2="136" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M88 84 L74 100" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M132 84 L148 98" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+          <line x1="142" y1="104" x2="155" y2="91" stroke="#B83B0A" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      </div>
+
+      {/* Right column: Bent-pencil Login / Sign up card */}
+      <div className="lg:col-span-6 flex justify-center lg:justify-end">
+        <form
+          onSubmit={handleSubmit}
+          className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 w-full max-w-md flex flex-col gap-5"
+        >
+          <div>
+            <h2 className="font-headline text-headline-md text-white">
+              {mode === 'login' ? 'Log in' : 'Sign up'}
+            </h2>
+            <p className="font-body text-body-sm rich-card-body mt-1">
+              {mode === 'login'
+                ? 'Enter your team email and password to open your projects.'
+                : 'Create a team account to start turning messy requests into clear briefs.'}
+            </p>
+          </div>
+
+          {mode === 'signup' && (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="signup-name" className="font-label text-label-sm text-white">
+                Full name
+              </label>
+              <input
+                id="signup-name"
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Maya Lin"
+                required
+                className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
+              />
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auth-email" className="font-label text-label-sm text-white">
+              Email
+            </label>
+            <input
+              id="auth-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auth-password" className="font-label text-label-sm text-white">
+              Password
+            </label>
+            <input
+              id="auth-password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
+            />
+          </div>
+
+          <div className="flex items-center gap-3 pt-2">
+            <button
+              type="submit"
+              className="sketch-btn rich-btn-orange flex-1 py-2.5 px-5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer"
+            >
+              {mode === 'login' ? 'Log in' : 'Create account'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode((m) => (m === 'login' ? 'signup' : 'login'))}
+              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+            >
+              {mode === 'login' ? 'Sign up' : 'Back to Log in'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

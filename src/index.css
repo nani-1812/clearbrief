@@ -1,0 +1,199 @@
+@import "tailwindcss";
+
+@theme {
+  --color-warm-orange: #E46F3E;
+  --color-warm-orange-soft: #FFEDE7;
+  --color-pale-blue: #C6E7FF;
+  --color-pale-blue-soft: #E4F3FF;
+  --color-ink-navy: #1B2A4A;
+  --color-ink-navy-muted: #384668;
+  --color-cream-paper: #FDF9F1;
+  --color-rich-cream: #FAF4E8;
+  --color-rich-ink: #08132B;
+  --color-rich-orange: #B83B0A;
+  --color-rich-highlight-blue: #D5E8EC;
+  --color-rich-highlight-peach: #F9D8C9;
+  --color-status-confirmed: #4ADE80;
+  --color-status-confirmed-badge: #22C55E;
+  --color-status-missing: #FCA5A5;
+
+  --color-light-primary: #041534;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #1B2A4A;
+  --color-light-on-primary-container: #EDF0FF;
+  --color-light-secondary: #A23E11;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #FFDBCE;
+  --color-light-on-secondary-container: #5A1B00;
+  --color-light-tertiary: #214B62;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #C6E7FF;
+  --color-light-on-tertiary-container: #001E2D;
+  --color-light-error: #BA1A1A;
+  --color-light-on-error: #FFFFFF;
+  --color-light-error-container: #FFDAD6;
+  --color-light-on-error-container: #93000A;
+  --color-light-background: #FDF9F1;
+  --color-light-on-background: #1B2A4A;
+  --color-light-surface: #FDF9F1;
+  --color-light-surface-dim: #DDDAD2;
+  --color-light-surface-bright: #FEFCF8;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F7F3EB;
+  --color-light-surface-container: #F1EDE6;
+  --color-light-surface-container-high: #ECE8E0;
+  --color-light-surface-container-highest: #E6E2DA;
+  --color-light-on-surface: #1B2A4A;
+  --color-light-surface-variant: #E1E2EB;
+  --color-light-on-surface-variant: #384668;
+  --color-light-outline: #75777F;
+  --color-light-outline-variant: #C5C6CF;
+
+  --font-display: "Libre Baskerville", serif;
+  --font-headline: "Libre Baskerville", serif;
+  --font-title: "Lato", sans-serif;
+  --font-body: "Lato", sans-serif;
+  --font-label: "Lato", sans-serif;
+  --font-mono: "Source Code Pro", monospace;
+
+  --text-display-lg: 52px;
+  --text-display-lg--line-height: 62px;
+  --text-display-lg--letter-spacing: -0.5px;
+
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 40px;
+  --text-display-lg-mobile--letter-spacing: -0.25px;
+
+  --text-headline-lg: 36px;
+  --text-headline-lg--line-height: 44px;
+  --text-headline-lg--letter-spacing: -0.25px;
+
+  --text-headline-lg-mobile: 28px;
+  --text-headline-lg-mobile--line-height: 34px;
+
+  --text-headline-md: 24px;
+  --text-headline-md--line-height: 32px;
+
+  --text-title-lg: 20px;
+  --text-title-lg--line-height: 28px;
+
+  --text-title-md: 18px;
+  --text-title-md--line-height: 26px;
+
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 28px;
+
+  --text-body-md: 16px;
+  --text-body-md--line-height: 24px;
+
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+
+  --text-label-lg: 16px;
+  --text-label-lg--line-height: 20px;
+
+  --text-label-md: 14px;
+  --text-label-md--line-height: 18px;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+
+  --text-mono-sm: 13px;
+  --text-mono-sm--line-height: 18px;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 64px;
+  --spacing-page-margin: 40px;
+
+  --radius-xs: 2px;
+  --radius-sm: 6px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+
+  --duration-state-change: 120ms;
+  --ease-state-change: ease-out;
+}
+
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+.sketch-btn {
+  border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+}
+
+.sketch-card {
+  position: relative;
+  border-radius: 18px 225px 15px 255px / 225px 15px 255px 18px;
+}
+
+.sketch-card-roof-body {
+  position: relative;
+  border-radius: 4px 6px 15px 255px / 8px 10px 255px 18px;
+}
+
+.rich-surface {
+  background-color: #EFE3CC;
+  color: #08132B;
+}
+
+.rich-header {
+  background-color: rgba(239, 227, 204, 0.94);
+  border-color: rgba(8, 19, 43, 0.22);
+}
+
+.rich-ink {
+  color: #08132B;
+}
+
+.rich-ink-muted {
+  color: #162544;
+}
+
+.rich-accent-orange-text {
+  color: #B83B0A;
+}
+
+.rich-btn-orange {
+  background-color: #B83B0A;
+  color: #FFFFFF;
+  border-color: #08132B;
+  box-shadow: 3px 3px 0px #08132B;
+}
+
+.rich-btn-orange:hover {
+  background-color: #9A3007;
+}
+
+.rich-card-teal {
+  background-color: #154E5C;
+  color: #FFFFFF;
+  border-color: #08132B;
+}
+
+.rich-card-body {
+  color: #E6F4F7;
+}
+
+.rich-offset-navy {
+  box-shadow: 4px 4px 0px #08132B;
+}
+
+.rich-offset-orange {
+  box-shadow: 4px 4px 0px #B83B0A;
+}
