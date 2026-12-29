@@ -1,4 +1,6 @@
+import logging
 import os
+import time
 from collections.abc import Callable
 
 from google import genai
@@ -9,7 +11,13 @@ from pydantic import ValidationError
 from schemas import ExtractResponse, LLMExtractResult
 from validators import verify_and_validate_items
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
+BUSY_STATUS_CODES = frozenset({429, 503})
+BUSY_RETRY_DELAYS = (2, 4)
+BUSY_USER_MESSAGE = "The AI service is busy. Please try again in a minute."
 
 SYSTEM_INSTRUCTION = """You are a careful project brief extractor for ClearBrief.
 
@@ -51,6 +59,10 @@ class ExtractionError(RuntimeError):
     """Raised when Gemini extraction fails or returns invalid structured output."""
 
 
+class ServiceBusyError(ExtractionError):
+    """Raised when Gemini remains busy (429/503) after retries and fallback."""
+
+
 def build_user_prompt(message: str, validation_feedback: str | None = None) -> str:
     prompt = (
         "Extract project brief items from the following client message.\n"
@@ -70,6 +82,110 @@ def build_user_prompt(message: str, validation_feedback: str | None = None) -> s
     return prompt
 
 
+def _generate_with_model(
+    client: genai.Client, model_name: str, prompt: str
+) -> str:
+    response = client.models.generate_content(
+        model=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_INSTRUCTION,
+            response_mime_type="application/json",
+            response_schema=LLMExtractResult,
+        ),
+    )
+    raw_text = (response.text or "").strip()
+    if not raw_text:
+        raise ExtractionError("Gemini API returned an empty response.")
+    return raw_text
+
+
+def _get_status_code(exc: Exception) -> int | None:
+    if isinstance(exc, genai_errors.APIError):
+        code = getattr(exc, "code", None)
+        if isinstance(code, int):
+            return code
+    return None
+
+
+def call_with_busy_handling(
+    model_caller: Callable[[str], str],
+    primary_model: str,
+    fallback_model: str | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> str:
+    """Call primary model, retrying 429/503 twice (2s, 4s), then try fallback once."""
+    last_status: int | None = None
+
+    for attempt in range(len(BUSY_RETRY_DELAYS) + 1):
+        try:
+            return model_caller(primary_model)
+        except Exception as exc:
+            status = _get_status_code(exc)
+            if status in BUSY_STATUS_CODES:
+                last_status = status
+                logger.warning(
+                    "Gemini model busy (model=%s, status=%s, attempt=%s/%s).",
+                    primary_model,
+                    status,
+                    attempt + 1,
+                    len(BUSY_RETRY_DELAYS) + 1,
+                )
+                if attempt < len(BUSY_RETRY_DELAYS):
+                    sleep_fn(BUSY_RETRY_DELAYS[attempt])
+                    continue
+                break
+
+            logger.error(
+                "Gemini API call failed (model=%s, status=%s, error_type=%s).",
+                primary_model,
+                status,
+                exc.__class__.__name__,
+            )
+            if status is not None:
+                raise ExtractionError(
+                    f"Gemini API request failed (status {status}). Please try again."
+                ) from exc
+            raise ExtractionError(
+                "Failed to communicate with Gemini API. Please try again."
+            ) from exc
+
+    if fallback_model and fallback_model != primary_model:
+        logger.warning(
+            "Primary model %s remained busy (status=%s); trying fallback model %s.",
+            primary_model,
+            last_status,
+            fallback_model,
+        )
+        try:
+            return model_caller(fallback_model)
+        except Exception as exc:
+            status = _get_status_code(exc)
+            if status in BUSY_STATUS_CODES:
+                logger.error(
+                    "Fallback Gemini model busy (model=%s, status=%s).",
+                    fallback_model,
+                    status,
+                )
+                raise ServiceBusyError(BUSY_USER_MESSAGE) from exc
+
+            logger.error(
+                "Fallback Gemini model failed (model=%s, status=%s, error_type=%s).",
+                fallback_model,
+                status,
+                exc.__class__.__name__,
+            )
+            if status is not None:
+                raise ExtractionError(
+                    f"Gemini API request failed (status {status}). Please try again."
+                ) from exc
+            raise ExtractionError(
+                "Failed to communicate with Gemini API. Please try again."
+            ) from exc
+
+    raise ServiceBusyError(BUSY_USER_MESSAGE)
+
+
 def call_gemini(
     message: str, validation_feedback: str | None = None
 ) -> str:
@@ -79,33 +195,20 @@ def call_gemini(
             "GEMINI_API_KEY is not set in backend/.env. Add your key and restart the backend."
         )
 
-    model_name = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+    primary_model = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+    fallback_model = (
+        os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or DEFAULT_GEMINI_FALLBACK_MODEL
+    )
     prompt = build_user_prompt(message, validation_feedback=validation_feedback)
+    client = genai.Client(api_key=api_key)
 
-    try:
-        client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
-                response_mime_type="application/json",
-                response_schema=LLMExtractResult,
-            ),
-        )
-    except genai_errors.APIError as exc:
-        raise ExtractionError(
-            f"Gemini API request failed (status {exc.code}): {exc.message}"
-        ) from exc
-    except Exception as exc:
-        raise ExtractionError(
-            f"Failed to communicate with Gemini API: {exc.__class__.__name__}"
-        ) from exc
-
-    raw_text = (response.text or "").strip()
-    if not raw_text:
-        raise ExtractionError("Gemini API returned an empty response.")
-    return raw_text
+    return call_with_busy_handling(
+        model_caller=lambda model_name: _generate_with_model(
+            client, model_name, prompt
+        ),
+        primary_model=primary_model,
+        fallback_model=fallback_model,
+    )
 
 
 def extract_with_retry(
@@ -123,6 +226,11 @@ def extract_with_retry(
             parsed = LLMExtractResult.model_validate_json(raw_text)
             break
         except (ValidationError, ValueError) as exc:
+            logger.warning(
+                "Gemini structured output failed validation (attempt=%s/2, error_type=%s).",
+                attempt + 1,
+                exc.__class__.__name__,
+            )
             if attempt == 0:
                 feedback = str(exc)
                 continue

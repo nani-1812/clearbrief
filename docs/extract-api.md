@@ -10,7 +10,8 @@ Copy `backend/.env.example` to `backend/.env` (never commit `backend/.env`).
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | Yes (for `POST /extract`) | — | Google Gemini API key |
-| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model ID |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Primary Gemini model ID |
+| `GEMINI_FALLBACK_MODEL` | No | `gemini-3.1-flash-lite` | Fallback Gemini model ID used when the primary model stays busy (`429`/`503`) |
 | `FRONTEND_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed CORS origins (trailing slashes are stripped automatically) |
 
 ### Frontend (`.env` at repo root or deployment env)
@@ -90,7 +91,7 @@ Input rules:
 | --- | --- |
 | `422` | Empty/whitespace message or message longer than `5000` characters |
 | `502` | Gemini API error, empty response, or invalid structured output after 1 retry |
-| `503` | `GEMINI_API_KEY` is missing from `backend/.env` |
+| `503` | `GEMINI_API_KEY` is missing from `backend/.env`, or the AI service is busy (`429`/`503`) after retrying twice (2s, 4s) and trying `GEMINI_FALLBACK_MODEL` (`"The AI service is busy. Please try again in a minute."`) |
 
 The API never falls back to mock data on error.
 

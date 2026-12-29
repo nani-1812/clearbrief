@@ -5,7 +5,13 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from extractor import ExtractionConfigError, ExtractionError, extract_with_retry
+from extractor import (
+    BUSY_USER_MESSAGE,
+    ExtractionConfigError,
+    ExtractionError,
+    ServiceBusyError,
+    extract_with_retry,
+)
 from schemas import ExtractRequest, ExtractResponse
 
 ENV_PATH = Path(__file__).resolve().parent / ".env"
@@ -49,6 +55,8 @@ def extract(request: ExtractRequest) -> ExtractResponse:
     """Extract structured brief items with Gemini, then verify quotes and negations."""
     try:
         return extract_with_retry(request.message)
+    except ServiceBusyError as exc:
+        raise HTTPException(status_code=503, detail=BUSY_USER_MESSAGE) from exc
     except ExtractionConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ExtractionError as exc:
