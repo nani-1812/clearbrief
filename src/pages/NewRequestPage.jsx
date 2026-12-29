@@ -2,22 +2,48 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { SAMPLE_MESSAGE } from '../data/mockData';
+import { extractRequest, MAX_MESSAGE_LENGTH } from '../api/extractApi';
 
 export default function NewRequestPage() {
   const [projectName, setProjectName] = useState('');
   const [message, setMessage] = useState('');
-  const { analyzeRequest } = useApp();
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const { saveExtractResult } = useApp();
   const navigate = useNavigate();
 
   const handleUseSample = () => {
     setProjectName('Northside Bakery Website Refresh');
     setMessage(SAMPLE_MESSAGE);
+    setError(null);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    analyzeRequest(projectName, message);
-    navigate('/review-brief');
+    setError(null);
+
+    if (!message.trim()) {
+      setError('Please paste a client message before extracting.');
+      return;
+    }
+
+    if (message.length > MAX_MESSAGE_LENGTH) {
+      setError(
+        `Message is too long (${message.length} characters). Maximum allowed is ${MAX_MESSAGE_LENGTH}.`
+      );
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const result = await extractRequest(message);
+      saveExtractResult(projectName, result);
+      navigate('/review-brief');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong while extracting.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -97,21 +123,49 @@ export default function NewRequestPage() {
               id="client-message"
               rows={8}
               value={message}
-              onChange={(e) => setMessage(e.target.value)}
+              onChange={(e) => {
+                setMessage(e.target.value);
+                if (error) setError(null);
+              }}
+              disabled={isLoading}
               placeholder="Paste the client's email, Slack thread, or meeting notes here..."
-              className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs p-3.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange resize-y"
+              className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs p-3.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange resize-y disabled:opacity-70"
             />
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-body text-[12px] text-[#D5E8EC]">
+                Your text is sent to Google Gemini. Don&apos;t paste private information.
+              </p>
+              <span
+                className={`font-mono text-[12px] whitespace-nowrap ${
+                  message.length > MAX_MESSAGE_LENGTH ? 'text-[#FFDAD6] font-bold' : 'text-[#D5E8EC]'
+                }`}
+              >
+                {message.length} / {MAX_MESSAGE_LENGTH}
+              </span>
+            </div>
           </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="bg-[#FFDAD6] text-[#93000A] border-2 border-[#08132B] rounded-xs px-4 py-3 font-body text-body-sm"
+            >
+              {error}
+            </div>
+          )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
             <p className="font-body text-body-sm rich-card-body">
-              AI will separate confirmed facts, unclear points, and missing details.
+              {isLoading
+                ? 'Extracting requirements from the backend...'
+                : 'AI will separate confirmed facts, unclear points, and missing details.'}
             </p>
             <button
               type="submit"
-              className="sketch-btn rich-btn-orange px-7 py-2.5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer self-end sm:self-auto"
+              disabled={isLoading}
+              className="sketch-btn rich-btn-orange px-7 py-2.5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer self-end sm:self-auto disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0"
             >
-              Analyze
+              {isLoading ? 'Extracting...' : 'Extract'}
             </button>
           </div>
         </form>

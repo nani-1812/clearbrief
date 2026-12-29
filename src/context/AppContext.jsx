@@ -12,6 +12,7 @@ export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [projects, setProjects] = useState(INITIAL_PROJECTS);
   const [brief, setBrief] = useState(INITIAL_BRIEF);
+  const [extractResult, setExtractResult] = useState(null);
   const [changes, setChanges] = useState(INITIAL_CHANGES);
   const [toast, setToast] = useState(null);
 
@@ -40,6 +41,16 @@ export function AppProvider({ children }) {
   const deleteProject = (id) => {
     setProjects((prev) => prev.filter((p) => p.id !== id));
     showToast('Project deleted');
+  };
+
+  const saveExtractResult = (projectName, result) => {
+    const cleanName = projectName.trim() || 'New Client Project';
+    setExtractResult(result);
+    setBrief((prev) => ({
+      ...prev,
+      projectName: cleanName,
+      rawMessage: result.original_message,
+    }));
   };
 
   const analyzeRequest = (projectName, rawMessage) => {
@@ -117,6 +128,8 @@ export function AppProvider({ children }) {
         projects,
         deleteProject,
         brief,
+        extractResult,
+        saveExtractResult,
         analyzeRequest,
         updateBriefText,
         toggleChecklistItem,
