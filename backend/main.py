@@ -1,26 +1,34 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from schemas import ExtractRequest, ExtractResponse, ExtractedItem
+from extractor import ExtractionConfigError, ExtractionError, extract_with_retry
+from schemas import ExtractRequest, ExtractResponse
 
-load_dotenv()
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH)
 
 DEFAULT_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
 
-raw_origins = os.getenv("FRONTEND_ORIGINS", "")
-allowed_origins = (
-    [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
-    if raw_origins.strip()
-    else DEFAULT_ORIGINS
-)
 
-app = FastAPI(title="ClearBrief Extract & Validate API", version="0.1.0")
+def parse_allowed_origins(raw_origins: str) -> list[str]:
+    origins = [
+        origin.strip().rstrip("/")
+        for origin in raw_origins.split(",")
+        if origin.strip()
+    ]
+    return origins or DEFAULT_ORIGINS
+
+
+allowed_origins = parse_allowed_origins(os.getenv("FRONTEND_ORIGINS", ""))
+
+app = FastAPI(title="ClearBrief Extract & Validate API", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -38,61 +46,10 @@ def health_check() -> dict[str, str]:
 
 @app.post("/extract", response_model=ExtractResponse)
 def extract(request: ExtractRequest) -> ExtractResponse:
-    """Phase 1 stub returning fixed sample data matching the API contract."""
-    sample_items = [
-        ExtractedItem(
-            category="deliverable",
-            text="5-page bakery website (sample Phase 1 data)",
-            status="confirmed",
-            quote="we definitely want 5 pages (Home, Menu, Catering, Story, Contact)",
-            warning=None,
-        ),
-        ExtractedItem(
-            category="feature",
-            text="Online catering inquiry forms (sample Phase 1 data)",
-            status="confirmed",
-            quote="online catering inquiry forms",
-            warning=None,
-        ),
-        ExtractedItem(
-            category="date",
-            text="Launch before May 15 (sample Phase 1 data)",
-            status="confirmed",
-            quote="Launch needs to happen before May 15",
-            warning=None,
-        ),
-        ExtractedItem(
-            category="feature",
-            text="Online ordering vs. PDF menu is undecided (sample Phase 1 data)",
-            status="unclear",
-            quote="Not sure yet if we need online ordering or just a PDF menu",
-            warning=None,
-        ),
-        ExtractedItem(
-            category="constraint",
-            text="Exact budget amount is not specified (sample Phase 1 data)",
-            status="unclear",
-            quote="Budget should be around what we discussed last Tuesday.",
-            warning=None,
-        ),
-        ExtractedItem(
-            category="content",
-            text="To be confirmed",
-            status="missing",
-            quote="",
-            warning=None,
-        ),
-        ExtractedItem(
-            category="definition_of_done",
-            text="To be confirmed",
-            status="missing",
-            quote="",
-            warning=None,
-        ),
-    ]
-
-    return ExtractResponse(
-        original_message=request.message,
-        items=sample_items,
-        rejected=[],
-    )
+    """Extract structured brief items with Gemini, then verify quotes and negations."""
+    try:
+        return extract_with_retry(request.message)
+    except ExtractionConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ExtractionError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
