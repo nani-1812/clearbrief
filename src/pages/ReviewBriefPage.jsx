@@ -2,7 +2,44 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
-function StatusRoofCard({ title, items, quote, icon, badgeColor, offsetClass }) {
+const STATUS_LABELS = {
+  confirmed: 'Confirmed',
+  unclear: 'Unclear',
+  missing: 'Missing',
+};
+
+function formatCategory(category) {
+  return category
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+function SampleContentBadge({ dark = false }) {
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded-xs border font-mono text-[11px] uppercase tracking-wide whitespace-nowrap ${
+        dark
+          ? 'bg-[#FAF4E8] text-[#08132B] border-[#08132B]'
+          : 'bg-[#F9D8C9] text-[#5A1B00] border-[#08132B]'
+      }`}
+    >
+      Sample content
+    </span>
+  );
+}
+
+function StatusRoofCard({
+  title,
+  items,
+  structuredItems,
+  quote,
+  icon,
+  badgeColor,
+  offsetClass,
+}) {
+  const hasStructured = Array.isArray(structuredItems);
+
   return (
     <div className="flex flex-col">
       <svg
@@ -35,24 +72,81 @@ function StatusRoofCard({ title, items, quote, icon, badgeColor, offsetClass }) 
           <h3 className="font-headline text-title-md text-white flex items-center gap-1.5">
             {title}
           </h3>
-          <ul className="flex flex-col gap-1.5 font-body text-body-sm rich-card-body">
-            {items.map((item, idx) => (
-              <li key={idx}>{item}</li>
-            ))}
-          </ul>
+          {hasStructured ? (
+            structuredItems.length === 0 ? (
+              <p className="font-body text-body-sm text-[#D5E8EC]">
+                No {title.toLowerCase()} items.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2.5 font-body text-body-sm rich-card-body">
+                {structuredItems.map((item, idx) => (
+                  <li
+                    key={`${item.category}-${idx}`}
+                    className="border-t border-white/20 first:border-t-0 pt-2 first:pt-0 flex flex-col gap-1"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded-xs border border-[#08132B] font-label text-[11px] font-bold text-[#08132B] ${badgeColor}`}
+                      >
+                        {STATUS_LABELS[item.status] || item.status}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#D5E8EC]">
+                        {formatCategory(item.category)}
+                      </span>
+                    </div>
+                    <p className="text-white leading-snug">{item.text}</p>
+                    {item.quote ? (
+                      <p className="font-mono text-[11px] leading-snug text-[#D5E8EC]">
+                        Quote: &ldquo;{item.quote}&rdquo;
+                      </p>
+                    ) : (
+                      <p className="font-mono text-[11px] leading-snug text-[#D5E8EC]">
+                        No quote provided
+                      </p>
+                    )}
+                    {item.warning && (
+                      <p className="bg-[#FFDAD6] text-[#93000A] border border-[#08132B] rounded-xs px-2 py-1 text-[11px] leading-snug">
+                        Warning: {item.warning}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : (
+            <ul className="flex flex-col gap-1.5 font-body text-body-sm rich-card-body">
+              {items.map((item, idx) => (
+                <li key={idx}>{item}</li>
+              ))}
+            </ul>
+          )}
         </div>
 
-        <p className="font-mono text-[11px] leading-snug text-[#D5E8EC] border-t border-white/20 pt-2">
-          {quote}
-        </p>
+        {!hasStructured && (
+          <p className="font-mono text-[11px] leading-snug text-[#D5E8EC] border-t border-white/20 pt-2">
+            {quote}
+          </p>
+        )}
       </div>
     </div>
   );
 }
 
 export default function ReviewBriefPage() {
-  const { brief, updateBriefText, toggleChecklistItem, approveBrief, showToast } = useApp();
+  const { brief, extractResult, updateBriefText, toggleChecklistItem, approveBrief, showToast } =
+    useApp();
   const navigate = useNavigate();
+
+  const confirmedItems = extractResult
+    ? extractResult.items.filter((item) => item.status === 'confirmed')
+    : null;
+  const unclearItems = extractResult
+    ? extractResult.items.filter((item) => item.status === 'unclear')
+    : null;
+  const missingItems = extractResult
+    ? extractResult.items.filter((item) => item.status === 'missing')
+    : null;
+  const rejectedItems = extractResult ? extractResult.rejected : [];
 
   const handleCopy = async () => {
     try {
@@ -108,33 +202,42 @@ export default function ReviewBriefPage() {
             <span className="font-mono text-mono-sm rich-accent-orange-text">Source</span>
           </div>
 
-          <div className="font-body text-body-sm rich-ink leading-relaxed space-y-3">
-            <p>
-              &ldquo;Hey team! Quick update on the bakery site — we definitely want{' '}
-              <mark className="bg-[#D5E8EC] text-[#08132B] px-1 rounded-xs">
-                5 pages (Home, Menu, Catering, Story, Contact)
-              </mark>{' '}
-              and online catering inquiry forms.&rdquo;
-            </p>
-            <p>
-              &ldquo;
-              <mark className="bg-[#D5E8EC] text-[#08132B] px-1 rounded-xs">
-                Launch needs to happen before May 15
-              </mark>{' '}
-              so we catch graduation season. Also, can we use our new warm cream &amp; navy brand colors?&rdquo;
-            </p>
-            <p>
-              &ldquo;
-              <mark className="bg-[#F9D8C9] text-[#08132B] px-1 rounded-xs">
-                Not sure yet if we need online ordering or just a PDF menu
-              </mark>
-              , and I still need to ask our photographer for the new pastry photos.{' '}
-              <mark className="bg-[#F9D8C9] text-[#08132B] px-1 rounded-xs">
-                Budget should be around what we discussed last Tuesday.
-              </mark>
-              &rdquo;
-            </p>
-          </div>
+          {extractResult ? (
+            <div className="font-body text-body-sm rich-ink leading-relaxed whitespace-pre-wrap break-words">
+              {extractResult.original_message}
+            </div>
+          ) : (
+            <div className="font-body text-body-sm rich-ink leading-relaxed space-y-3">
+              <div className="pb-1">
+                <SampleContentBadge />
+              </div>
+              <p>
+                &ldquo;Hey team! Quick update on the bakery site — we definitely want{' '}
+                <mark className="bg-[#D5E8EC] text-[#08132B] px-1 rounded-xs">
+                  5 pages (Home, Menu, Catering, Story, Contact)
+                </mark>{' '}
+                and online catering inquiry forms.&rdquo;
+              </p>
+              <p>
+                &ldquo;
+                <mark className="bg-[#D5E8EC] text-[#08132B] px-1 rounded-xs">
+                  Launch needs to happen before May 15
+                </mark>{' '}
+                so we catch graduation season. Also, can we use our new warm cream &amp; navy brand colors?&rdquo;
+              </p>
+              <p>
+                &ldquo;
+                <mark className="bg-[#F9D8C9] text-[#08132B] px-1 rounded-xs">
+                  Not sure yet if we need online ordering or just a PDF menu
+                </mark>
+                , and I still need to ask our photographer for the new pastry photos.{' '}
+                <mark className="bg-[#F9D8C9] text-[#08132B] px-1 rounded-xs">
+                  Budget should be around what we discussed last Tuesday.
+                </mark>
+                &rdquo;
+              </p>
+            </div>
+          )}
         </section>
 
         {/* Right: 3 Triangle Cards + Editable Brief + Checklist & Questions */}
@@ -144,6 +247,7 @@ export default function ReviewBriefPage() {
             <StatusRoofCard
               title="Confirmed"
               items={brief.confirmed}
+              structuredItems={confirmedItems}
               quote={brief.confirmedQuote}
               icon="check"
               badgeColor="bg-[#4ADE80]"
@@ -152,6 +256,7 @@ export default function ReviewBriefPage() {
             <StatusRoofCard
               title="Unclear"
               items={brief.unclear}
+              structuredItems={unclearItems}
               quote={brief.unclearQuote}
               icon="warning"
               badgeColor="bg-[#FACC15]"
@@ -160,6 +265,7 @@ export default function ReviewBriefPage() {
             <StatusRoofCard
               title="Missing"
               items={brief.missing}
+              structuredItems={missingItems}
               quote={brief.missingQuote}
               icon="remove"
               badgeColor="bg-[#FCA5A5]"
@@ -167,10 +273,34 @@ export default function ReviewBriefPage() {
             />
           </div>
 
+          {rejectedItems.length > 0 && (
+            <section className="sketch-card bg-[#FFDAD6] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-col gap-2">
+              <h2 className="font-headline text-title-md text-[#93000A]">
+                Rejected by Verification ({rejectedItems.length})
+              </h2>
+              <ul className="flex flex-col gap-2 font-body text-body-sm text-[#08132B]">
+                {rejectedItems.map((item, idx) => (
+                  <li key={idx} className="border-t border-[#08132B]/20 first:border-t-0 pt-2 first:pt-0">
+                    <p className="font-bold">{item.text}</p>
+                    {item.quote && (
+                      <p className="font-mono text-[11px] text-[#5A1B00]">
+                        Quote: &ldquo;{item.quote}&rdquo;
+                      </p>
+                    )}
+                    <p className="text-[#93000A]">Reason: {item.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* Editable Project Brief */}
           <section className="sketch-card rich-card-teal rich-offset-navy border-2 p-6 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-headline text-title-lg text-white">Editable Project Brief</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-headline text-title-lg text-white">Editable Project Brief</h2>
+                {extractResult && <SampleContentBadge dark />}
+              </div>
               <span className="font-mono text-mono-sm text-[#D5E8EC]">Click text to edit</span>
             </div>
             <textarea
@@ -185,9 +315,10 @@ export default function ReviewBriefPage() {
           {/* Checklist & Client Questions */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
             <section className="sketch-card bg-[#FAF4E8] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-col gap-3">
-              <h2 className="font-headline text-title-lg rich-ink border-b border-[#08132B]/20 pb-2">
-                Checklist
-              </h2>
+              <div className="flex items-center justify-between gap-2 border-b border-[#08132B]/20 pb-2">
+                <h2 className="font-headline text-title-lg rich-ink">Checklist</h2>
+                {extractResult && <SampleContentBadge />}
+              </div>
               <ul className="flex flex-col gap-2.5">
                 {brief.checklist.map((item) => (
                   <li key={item.id}>
@@ -208,9 +339,10 @@ export default function ReviewBriefPage() {
             </section>
 
             <section className="sketch-card bg-[#FAF4E8] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-col gap-3">
-              <h2 className="font-headline text-title-lg rich-ink border-b border-[#08132B]/20 pb-2">
-                Client Questions
-              </h2>
+              <div className="flex items-center justify-between gap-2 border-b border-[#08132B]/20 pb-2">
+                <h2 className="font-headline text-title-lg rich-ink">Client Questions</h2>
+                {extractResult && <SampleContentBadge />}
+              </div>
               <ol className="flex flex-col gap-2 font-body text-body-sm rich-ink list-decimal list-inside">
                 {brief.questions.map((q, idx) => (
                   <li key={idx}>{q}</li>
