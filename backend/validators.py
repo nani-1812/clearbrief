@@ -4,7 +4,7 @@ from schemas import ExtractedItem, LLMItem, RejectedItem
 
 SENTENCE_SPLIT_PATTERN = re.compile(r"[.!?;]+|\r?\n+|\bbut\b", re.IGNORECASE)
 NEGATION_PATTERN = re.compile(
-    r"\b(?:no|not|don't|doesn't|without|never)\b",
+    r"\b(?:no|not|without|never|cannot|nor|none|dont|doesnt|cant|wont|isnt|[a-z]+n't)\b",
     re.IGNORECASE,
 )
 

@@ -131,9 +131,12 @@ export default function NewRequestPage() {
               placeholder="Paste the client's email, Slack thread, or meeting notes here..."
               className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs p-3.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange resize-y disabled:opacity-70"
             />
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-body text-[12px] text-[#D5E8EC]">
+                Your text is sent to Google Gemini. Don&apos;t paste private information.
+              </p>
               <span
-                className={`font-mono text-[12px] ${
+                className={`font-mono text-[12px] whitespace-nowrap ${
                   message.length > MAX_MESSAGE_LENGTH ? 'text-[#FFDAD6] font-bold' : 'text-[#D5E8EC]'
                 }`}
               >
