@@ -4,20 +4,57 @@ import { useApp } from '../context/AppContext';
 
 export default function LoginPage() {
   const [mode, setMode] = useState('login'); // 'login' | 'signup'
-  const [email, setEmail] = useState('maya@clearbrief.studio');
-  const [password, setPassword] = useState('••••••••••••');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const { login, signup } = useApp();
   const navigate = useNavigate();
 
+  const validate = () => {
+    const nextErrors = {};
+    if (mode === 'signup' && !fullName.trim()) {
+      nextErrors.fullName = 'Please enter your full name.';
+    }
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!email.trim()) {
+      nextErrors.email = 'Please enter your email address.';
+    } else if (!emailPattern.test(email.trim())) {
+      nextErrors.email = 'Please enter a valid email address.';
+    }
+    if (!password.trim()) {
+      nextErrors.password = 'Please enter your password.';
+    }
+    return nextErrors;
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (mode === 'login') {
-      login(email);
-    } else {
-      signup(email);
+    if (isSubmitting) return;
+
+    const validationErrors = validate();
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
+      return;
     }
-    navigate('/projects');
+
+    setErrors({});
+    setIsSubmitting(true);
+    setTimeout(() => {
+      if (mode === 'login') {
+        login(email.trim());
+      } else {
+        signup(email.trim());
+      }
+      setIsSubmitting(false);
+      navigate('/projects');
+    }, 300);
+  };
+
+  const toggleMode = () => {
+    setMode((m) => (m === 'login' ? 'signup' : 'login'));
+    setErrors({});
   };
 
   return (
@@ -72,6 +109,7 @@ export default function LoginPage() {
       <div className="lg:col-span-6 flex justify-center lg:justify-end">
         <form
           onSubmit={handleSubmit}
+          noValidate
           className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 w-full max-w-md flex flex-col gap-5"
         >
           <div>
@@ -94,11 +132,19 @@ export default function LoginPage() {
                 id="signup-name"
                 type="text"
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: undefined }));
+                }}
                 placeholder="Maya Lin"
-                required
+                aria-invalid={Boolean(errors.fullName)}
                 className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
               />
+              {errors.fullName && (
+                <p role="alert" className="font-body text-body-sm text-[#FFDAD6]">
+                  {errors.fullName}
+                </p>
+              )}
             </div>
           )}
 
@@ -110,10 +156,18 @@ export default function LoginPage() {
               id="auth-email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+              }}
+              aria-invalid={Boolean(errors.email)}
               className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
             />
+            {errors.email && (
+              <p role="alert" className="font-body text-body-sm text-[#FFDAD6]">
+                {errors.email}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -124,23 +178,39 @@ export default function LoginPage() {
               id="auth-password"
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+              }}
+              aria-invalid={Boolean(errors.password)}
               className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
             />
+            {errors.password && (
+              <p role="alert" className="font-body text-body-sm text-[#FFDAD6]">
+                {errors.password}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-3 pt-2">
             <button
               type="submit"
-              className="sketch-btn rich-btn-orange flex-1 py-2.5 px-5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer"
+              disabled={isSubmitting}
+              className="sketch-btn rich-btn-orange flex-1 py-2.5 px-5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0"
             >
-              {mode === 'login' ? 'Log in' : 'Create account'}
+              {isSubmitting
+                ? mode === 'login'
+                  ? 'Logging in...'
+                  : 'Creating account...'
+                : mode === 'login'
+                  ? 'Log in'
+                  : 'Create account'}
             </button>
             <button
               type="button"
-              onClick={() => setMode((m) => (m === 'login' ? 'signup' : 'login'))}
-              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              onClick={toggleMode}
+              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {mode === 'login' ? 'Sign up' : 'Back to Log in'}
             </button>
