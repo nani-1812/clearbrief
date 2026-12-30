@@ -337,7 +337,6 @@ export default function ReviewBriefPage() {
             <section className="sketch-card bg-[#FAF4E8] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2 border-b border-[#08132B]/20 pb-2">
                 <h2 className="font-headline text-title-lg rich-ink">Checklist</h2>
-                {extractResult && <SampleContentBadge />}
               </div>
               <ul className="flex flex-col gap-2.5">
                 {brief.checklist.map((item) => (
@@ -361,7 +360,6 @@ export default function ReviewBriefPage() {
             <section className="sketch-card bg-[#FAF4E8] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2 border-b border-[#08132B]/20 pb-2">
                 <h2 className="font-headline text-title-lg rich-ink">Client Questions</h2>
-                {extractResult && <SampleContentBadge />}
               </div>
               <ol className="flex flex-col gap-2 font-body text-body-sm rich-ink list-decimal list-inside">
                 {brief.questions.map((q, idx) => (

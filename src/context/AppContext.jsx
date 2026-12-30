@@ -11,6 +11,7 @@ import {
   updateProjectChangeStatus,
 } from '../lib/projectService';
 import { detectProjectChanges, isSameMessage } from '../lib/changeDetection';
+import { generateChecklist, generateQuestions } from '../lib/briefGenerator';
 import {
   INITIAL_BRIEF,
   INITIAL_CHANGES,
@@ -180,6 +181,8 @@ export function AppProvider({ children }) {
     }
 
     const { project, items } = data;
+    const savedChecklist = Array.isArray(project.checklist) ? project.checklist : [];
+    const savedQuestions = Array.isArray(project.questions) ? project.questions : [];
     setActiveProjectId(project.id);
     setActiveProjectVersion(project.version ?? 1);
     setBrief({
@@ -187,8 +190,8 @@ export function AppProvider({ children }) {
       projectName: project.title,
       rawMessage: project.original_message || '',
       briefText: project.brief_text || '',
-      checklist: Array.isArray(project.checklist) ? project.checklist : [],
-      questions: Array.isArray(project.questions) ? project.questions : [],
+      checklist: savedChecklist.length > 0 ? savedChecklist : generateChecklist(items),
+      questions: savedQuestions.length > 0 ? savedQuestions : generateQuestions(items),
     });
     setExtractResult({
       original_message: project.original_message || '',
@@ -241,8 +244,8 @@ export function AppProvider({ children }) {
       projectName: cleanName,
       rawMessage: result.original_message,
       briefText: buildBriefFromExtraction(cleanName, result),
-      checklist: options.preserveActiveProject ? prev.checklist : [],
-      questions: options.preserveActiveProject ? prev.questions : [],
+      checklist: generateChecklist(result?.items),
+      questions: generateQuestions(result?.items),
     }));
   };
 
