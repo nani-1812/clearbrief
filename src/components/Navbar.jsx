@@ -27,7 +27,7 @@ export default function Navbar() {
 
   const isHome = pathname === '/';
   const isNewRequest = pathname === '/new-request';
-  const isProjects = pathname === '/projects' || pathname === '/changes' || pathname === '/review-brief';
+  const isProjects = pathname === '/projects' || pathname.startsWith('/changes') || pathname === '/review-brief';
   const isLogin = pathname === '/login';
 
   return (

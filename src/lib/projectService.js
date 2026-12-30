@@ -84,12 +84,14 @@ export async function saveProject({
   rejectedItems = [],
   items = [],
   currentVersion = 0,
+  incrementVersion = true,
 }) {
   const nextSummary = summary || (briefText ? briefText.split('\n')[0] : '');
 
   let savedProject;
 
   if (projectId) {
+    const nextVersion = incrementVersion ? currentVersion + 1 : currentVersion;
     const { data, error } = await supabase
       .from('projects')
       .update({
@@ -101,7 +103,7 @@ export async function saveProject({
         checklist,
         questions,
         rejected_items: rejectedItems,
-        version: currentVersion + 1,
+        version: nextVersion,
       })
       .eq('id', projectId)
       .eq('user_id', userId)
@@ -244,10 +246,20 @@ export async function listProjectChanges(projectId, userId) {
     .select('*')
     .eq('project_id', projectId)
     .eq('user_id', userId)
+    .order('new_version', { ascending: false })
     .order('created_at', { ascending: false });
 
   if (error) return { data: null, error };
-  return { data: (data ?? []).map(mapChangeRowToCard), error: null };
+
+  const rows = data ?? [];
+  if (rows.length === 0) return { data: [], error: null };
+
+  const latestVersion = rows[0].new_version;
+  const visibleRows = rows.filter(
+    (row) => row.new_version === latestVersion && row.change_type !== 'unchanged'
+  );
+
+  return { data: visibleRows.map(mapChangeRowToCard), error: null };
 }
 
 export async function updateProjectChangeStatus(changeId, userId, status) {

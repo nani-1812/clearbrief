@@ -163,13 +163,13 @@ export default function ReviewBriefPage() {
     if (isSaving) return;
     setIsSaving(true);
     setSaveError('');
-    const { hasChanges, error } = await approveBrief();
+    const { data, hasChanges, error } = await approveBrief();
     setIsSaving(false);
     if (error) {
       setSaveError(error.message || 'Could not save project. Please try again.');
       return;
     }
-    navigate(hasChanges ? '/changes' : '/projects');
+    navigate(hasChanges && data?.id ? `/changes/${data.id}` : '/projects');
   };
 
   return (

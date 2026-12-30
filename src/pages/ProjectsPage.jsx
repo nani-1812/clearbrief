@@ -43,17 +43,6 @@ export default function ProjectsPage() {
   const navigate = useNavigate();
 
   const handleOpen = async (project) => {
-    if (project.status === 'changes') {
-      if (user?.id) {
-        setOpeningId(project.id);
-        const { error } = await loadProjectChanges(project.id);
-        setOpeningId(null);
-        if (error) return;
-      }
-      navigate('/changes');
-      return;
-    }
-
     if (user?.id) {
       setOpeningId(project.id);
       const { error } = await openProject(project.id);
@@ -61,6 +50,10 @@ export default function ProjectsPage() {
       if (error) return;
     }
     navigate('/review-brief');
+  };
+
+  const handleChanges = async (project) => {
+    navigate(`/changes/${project.id}`);
   };
 
   const handleUpdate = async (project) => {
@@ -90,9 +83,14 @@ export default function ProjectsPage() {
     });
   };
 
-  const handleDelete = async (id) => {
-    setDeletingId(id);
-    await deleteProject(id);
+  const handleDelete = async (project) => {
+    const confirmed = window.confirm(
+      `Delete "${project.title}"? This will remove the project and its saved records.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(project.id);
+    await deleteProject(project.id);
     setDeletingId(null);
   };
 
@@ -194,14 +192,22 @@ export default function ProjectsPage() {
                   <p className="font-body text-body-sm rich-card-body">{project.summary}</p>
                 </div>
 
-                <div className="flex items-center gap-2 pt-2">
+                <div className="flex flex-wrap items-center gap-2 pt-2">
                   <button
                     type="button"
                     disabled={openingId === project.id || deletingId === project.id}
                     onClick={() => handleOpen(project)}
-                    className="sketch-btn rich-btn-orange flex-1 py-2 px-3 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0"
+                    className="sketch-btn rich-btn-orange flex-1 min-w-[72px] py-2 px-3 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0"
                   >
                     {openingId === project.id ? 'Opening…' : 'Open'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={openingId === project.id || deletingId === project.id}
+                    onClick={() => handleChanges(project)}
+                    className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2 px-3 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                  >
+                    Changes
                   </button>
                   <button
                     type="button"
@@ -214,7 +220,7 @@ export default function ProjectsPage() {
                   <button
                     type="button"
                     disabled={openingId === project.id || deletingId === project.id}
-                    onClick={() => handleDelete(project.id)}
+                    onClick={() => handleDelete(project)}
                     className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2 px-3 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     {deletingId === project.id ? 'Deleting…' : 'Delete'}

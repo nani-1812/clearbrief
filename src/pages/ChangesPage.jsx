@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
 function ChangeStatusPill({ status }) {
@@ -36,7 +36,46 @@ function ChangeTypeBadge({ changeType }) {
 }
 
 export default function ChangesPage() {
-  const { changes, brief, updateChangeStatus } = useApp();
+  const { projectId } = useParams();
+  const { user, changes, brief, loadProjectChanges, updateChangeStatus } = useApp();
+  const [projectTitle, setProjectTitle] = useState('');
+  const [loading, setLoading] = useState(Boolean(user?.id && projectId));
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+
+    if (!projectId) {
+      setLoading(false);
+      return;
+    }
+
+    if (!user?.id) {
+      setProjectTitle(brief?.projectName || '');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setLoadError('');
+    loadProjectChanges(projectId).then(({ project, error }) => {
+      if (!active) return;
+      if (error) {
+        setLoadError(error.message || 'Could not load project changes.');
+      } else {
+        setProjectTitle(project?.title || '');
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [projectId, user?.id, loadProjectChanges]);
+
+  const subtitleProjectName = user?.id
+    ? projectTitle || 'Selected Project'
+    : brief?.projectName || 'Northside Bakery Website';
 
   return (
     <div className="flex flex-col gap-8">
@@ -47,7 +86,7 @@ export default function ChangesPage() {
             Scope <span className="italic rich-accent-orange-text">changes</span> detected.
           </h1>
           <p className="font-body text-body-md rich-ink-muted mt-1">
-            {brief?.projectName || 'Northside Bakery Website'} — Compare old brief values against the client&apos;s latest message.
+            {subtitleProjectName} — Compare old brief values against the client&apos;s latest message.
           </p>
         </div>
 
@@ -59,9 +98,22 @@ export default function ChangesPage() {
         </Link>
       </div>
 
+      {loadError && (
+        <div
+          role="alert"
+          className="sketch-card bg-[#FFDAD6] border-2 border-[#08132B] rich-offset-navy p-5"
+        >
+          <p className="font-body text-body-sm text-[#93000A]">{loadError}</p>
+        </div>
+      )}
+
       {/* Change Cards */}
       <div className="flex flex-col gap-6">
-        {changes.length === 0 ? (
+        {loading ? (
+          <div className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 text-center">
+            <p className="font-body text-body-lg text-white">Loading scope changes…</p>
+          </div>
+        ) : changes.length === 0 ? (
           <div className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 text-center">
             <p className="font-body text-body-lg text-white">No scope changes detected yet.</p>
           </div>

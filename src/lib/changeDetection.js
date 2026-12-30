@@ -5,64 +5,69 @@ function normalize(text) {
     .replace(/\s+/g, ' ');
 }
 
+export function isSameMessage(a, b) {
+  return normalize(a) === normalize(b);
+}
+
 /**
  * Compare previously saved project items against newly submitted items.
  * Returns a list of change records with type:
  * 'added' | 'removed' | 'modified' | 'unchanged'
  */
-export function detectProjectChanges(oldItems = [], newItems = []) {
+export function detectProjectChanges(oldItems = [], newItems = [], newMessage = '') {
   const results = [];
   const usedNewIndices = new Set();
+  const normalizedNewMessage = normalize(newMessage);
 
-  // Group unmatched new items by category for modification matching
   const oldPool = oldItems.map((item, idx) => ({ item, idx }));
   const newPool = newItems.map((item, idx) => ({ item, idx }));
 
-  // 1. Exact matches (same category + normalized text)
+  // 1. Match by exact (category + normalized text) or by same non-empty quote
   const remainingOld = [];
   for (const oldEntry of oldPool) {
-    const exactMatch = newPool.find(
+    const oldQuote = normalize(oldEntry.item.quote);
+    const match = newPool.find(
       (n) =>
         !usedNewIndices.has(n.idx) &&
-        n.item.category === oldEntry.item.category &&
-        normalize(n.item.text) === normalize(oldEntry.item.text)
+        ((n.item.category === oldEntry.item.category &&
+          normalize(n.item.text) === normalize(oldEntry.item.text)) ||
+          (oldQuote && normalize(n.item.quote) === oldQuote))
     );
 
-    if (exactMatch) {
-      usedNewIndices.add(exactMatch.idx);
-      const statusChanged = oldEntry.item.status !== exactMatch.item.status;
+    if (match) {
+      usedNewIndices.add(match.idx);
+      const statusChanged = oldEntry.item.status !== match.item.status;
       results.push({
         changeType: statusChanged ? 'modified' : 'unchanged',
-        category: exactMatch.item.category,
+        category: match.item.category,
         oldValue: oldEntry.item.text,
-        newValue: exactMatch.item.text,
+        newValue: match.item.text,
         oldStatus: oldEntry.item.status,
-        newStatus: exactMatch.item.status,
-        quote: exactMatch.item.quote || oldEntry.item.quote || '',
+        newStatus: match.item.status,
+        quote: match.item.quote || oldEntry.item.quote || '',
       });
     } else {
       remainingOld.push(oldEntry);
     }
   }
 
-  // 2. Same-category modifications (pair remaining old with remaining new in same category)
+  // 2. Remaining old items: keep unchanged if quote still exists in newMessage, else mark removed
   for (const oldEntry of remainingOld) {
-    const sameCatMatch = newPool.find(
-      (n) =>
-        !usedNewIndices.has(n.idx) &&
-        n.item.category === oldEntry.item.category
-    );
+    const oldQuote = normalize(oldEntry.item.quote);
+    const quoteStillInMessage =
+      Boolean(oldQuote) &&
+      Boolean(normalizedNewMessage) &&
+      normalizedNewMessage.includes(oldQuote);
 
-    if (sameCatMatch) {
-      usedNewIndices.add(sameCatMatch.idx);
+    if (quoteStillInMessage) {
       results.push({
-        changeType: 'modified',
+        changeType: 'unchanged',
         category: oldEntry.item.category,
         oldValue: oldEntry.item.text,
-        newValue: sameCatMatch.item.text,
+        newValue: oldEntry.item.text,
         oldStatus: oldEntry.item.status,
-        newStatus: sameCatMatch.item.status,
-        quote: sameCatMatch.item.quote || '',
+        newStatus: oldEntry.item.status,
+        quote: oldEntry.item.quote || '',
       });
     } else {
       results.push({

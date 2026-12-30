@@ -60,13 +60,14 @@ export default function App() {
               }
             />
             <Route
-              path="/changes"
+              path="/changes/:projectId"
               element={
                 <ProtectedRoute>
                   <ChangesPage />
                 </ProtectedRoute>
               }
             />
+            <Route path="/changes" element={<Navigate to="/projects" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AppLayout>

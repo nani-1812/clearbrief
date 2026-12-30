@@ -10,7 +10,7 @@ import {
   saveProjectChanges,
   updateProjectChangeStatus,
 } from '../lib/projectService';
-import { detectProjectChanges } from '../lib/changeDetection';
+import { detectProjectChanges, isSameMessage } from '../lib/changeDetection';
 import {
   INITIAL_BRIEF,
   INITIAL_CHANGES,
@@ -94,12 +94,14 @@ export function AppProvider({ children }) {
     if (authLoading) return;
     if (user?.id) {
       refreshProjects(user.id);
+      setChanges([]);
     } else {
       setProjects(INITIAL_PROJECTS);
       setProjectsError('');
       setProjectsLoading(false);
       setActiveProjectId(null);
       setActiveProjectVersion(0);
+      setChanges(INITIAL_CHANGES);
     }
   }, [authLoading, user?.id, refreshProjects]);
 
@@ -279,19 +281,23 @@ export function AppProvider({ children }) {
 
       let previousItems = [];
       let previousVersion = activeProjectVersion;
+      let previousMessage = '';
       if (activeProjectId) {
         const { data: prevData } = await getProjectById(activeProjectId, user.id);
         if (prevData) {
           previousItems = prevData.items ?? [];
           previousVersion = prevData.project?.version ?? activeProjectVersion;
+          previousMessage = prevData.project?.original_message || '';
         }
       }
 
+      const sameMessage = Boolean(activeProjectId) && isSameMessage(previousMessage, originalMessage);
       const detected =
-        activeProjectId && (previousItems.length > 0 || itemsToSave.length > 0)
-          ? detectProjectChanges(previousItems, itemsToSave)
+        !sameMessage && activeProjectId && (previousItems.length > 0 || itemsToSave.length > 0)
+          ? detectProjectChanges(previousItems, itemsToSave, originalMessage)
           : [];
-      const hasChanges = detected.some((c) => c.changeType !== 'unchanged');
+      const hasChanges = !sameMessage && detected.some((c) => c.changeType !== 'unchanged');
+      const itemsToPersist = sameMessage ? previousItems : itemsToSave;
 
       const { data: savedProject, error } = await saveProject({
         userId: user.id,
@@ -304,8 +310,9 @@ export function AppProvider({ children }) {
         checklist: brief.checklist,
         questions: brief.questions,
         rejectedItems: rejectedToSave,
-        items: itemsToSave,
+        items: itemsToPersist,
         currentVersion: previousVersion,
+        incrementVersion: !activeProjectId || hasChanges,
       });
 
       if (error) {
@@ -371,16 +378,36 @@ export function AppProvider({ children }) {
     return { data: null, error: null };
   };
 
-  const loadProjectChanges = async (projectId) => {
-    if (!user?.id) return { data: INITIAL_CHANGES, error: null };
+  const loadProjectChanges = useCallback(async (projectId, projectTitle) => {
+    if (!user?.id) {
+      if (projectTitle) {
+        setBrief((prev) => ({ ...prev, projectName: projectTitle }));
+      }
+      return { data: INITIAL_CHANGES, project: null, error: null };
+    }
+
+    let resolvedTitle = projectTitle;
+    if (!resolvedTitle) {
+      const { data: projectData, error: projectError } = await getProjectById(projectId, user.id);
+      if (projectError) {
+        setChanges([]);
+        return { data: null, project: null, error: projectError };
+      }
+      resolvedTitle = projectData?.project?.title || '';
+    }
+
+    if (resolvedTitle) {
+      setBrief((prev) => ({ ...prev, projectName: resolvedTitle }));
+    }
+
     const { data, error } = await listProjectChanges(projectId, user.id);
     if (error) {
-      showToast(error.message || 'Could not load scope changes');
-      return { data: null, error };
+      setChanges([]);
+      return { data: null, project: null, error };
     }
     setChanges(data);
-    return { data, error: null };
-  };
+    return { data, project: { id: projectId, title: resolvedTitle }, error: null };
+  }, [user?.id]);
 
   const updateChangeStatus = async (id, status) => {
     const labelMap = {
