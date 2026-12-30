@@ -198,6 +198,35 @@ export default function NewRequestPage() {
               </p>
             </div>
 
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = {};
+                  compareResult.conflicts.forEach((_, idx) => {
+                    next[idx] = 'old';
+                  });
+                  setChoices(next);
+                }}
+                className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-4 py-1.5 font-label text-label-sm hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+              >
+                Keep all old
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = {};
+                  compareResult.conflicts.forEach((_, idx) => {
+                    next[idx] = 'new';
+                  });
+                  setChoices(next);
+                }}
+                className="sketch-btn rich-btn-orange px-4 py-1.5 border-2 font-label text-label-sm cursor-pointer"
+              >
+                Use all new
+              </button>
+            </div>
+
             <div className="flex flex-col gap-4">
               {compareResult.conflicts.map((conflict, idx) => (
                 <div

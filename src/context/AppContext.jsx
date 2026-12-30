@@ -339,7 +339,11 @@ export function AppProvider({ children }) {
       const sameMessage = Boolean(activeProjectId) && isSameMessage(previousMessage, originalMessage);
       const detected =
         !sameMessage && activeProjectId && (previousItems.length > 0 || itemsToSave.length > 0)
-          ? detectProjectChanges(previousItems, itemsToSave, originalMessage)
+          ? detectProjectChanges(
+              previousItems,
+              itemsToSave,
+              originalMessage.includes('--- Update ---') ? '' : originalMessage
+            )
           : [];
       const hasChanges = !sameMessage && detected.some((c) => c.changeType !== 'unchanged');
       const itemsToPersist = sameMessage ? previousItems : itemsToSave;

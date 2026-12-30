@@ -15,7 +15,7 @@ export function generateChecklist(items = []) {
       if (item?.status !== 'confirmed') return false;
       if (!CHECKLIST_CATEGORIES.has(item.category)) return false;
       const text = String(item.text || '').trim();
-      if (!text || text.startsWith('No ')) return false;
+      if (!text || text.startsWith('No ') || text.toLowerCase().replace(/\.$/, '').endsWith('not needed')) return false;
       return true;
     })
     .map((item, idx) => ({
