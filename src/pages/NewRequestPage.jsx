@@ -1,16 +1,27 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { SAMPLE_MESSAGE } from '../data/mockData';
 import { extractRequest, MAX_MESSAGE_LENGTH } from '../api/extractApi';
 
 export default function NewRequestPage() {
-  const [projectName, setProjectName] = useState('');
-  const [message, setMessage] = useState('');
+  const location = useLocation();
+  const updateState = location.state?.updateProjectId ? location.state : null;
+  const isUpdateMode = Boolean(updateState);
+
+  const [projectName, setProjectName] = useState(updateState?.projectName || '');
+  const [message, setMessage] = useState(updateState?.originalMessage || '');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const { saveExtractResult } = useApp();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (updateState) {
+      setProjectName(updateState.projectName || '');
+      setMessage(updateState.originalMessage || '');
+    }
+  }, [updateState?.updateProjectId]);
 
   const handleUseSample = () => {
     setProjectName('Northside Bakery Website Refresh');
@@ -37,7 +48,17 @@ export default function NewRequestPage() {
     setIsLoading(true);
     try {
       const result = await extractRequest(message);
-      saveExtractResult(projectName, result);
+      saveExtractResult(
+        projectName,
+        result,
+        isUpdateMode
+          ? {
+              preserveActiveProject: true,
+              projectId: updateState.updateProjectId,
+              currentVersion: updateState.currentVersion,
+            }
+          : {}
+      );
       navigate('/review-brief');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong while extracting.');
@@ -51,9 +72,19 @@ export default function NewRequestPage() {
       {/* Left column: Headline + doodle */}
       <div className="lg:col-span-5 flex flex-col items-start gap-gutter-lg">
         <h1 className="font-display text-display-lg-mobile md:text-display-lg rich-ink">
-          Paste a
-          <br />
-          <span className="italic rich-accent-orange-text">messy</span> request.
+          {isUpdateMode ? (
+            <>
+              Update your
+              <br />
+              <span className="italic rich-accent-orange-text">clear</span> request.
+            </>
+          ) : (
+            <>
+              Paste a
+              <br />
+              <span className="italic rich-accent-orange-text">messy</span> request.
+            </>
+          )}
         </h1>
         <p className="font-body text-body-lg rich-ink-muted max-w-sm">
           Drop in raw client emails, Slack threads, or call notes. ClearBrief extracts confirmed facts, flags ambiguities, and links every point to its quote.

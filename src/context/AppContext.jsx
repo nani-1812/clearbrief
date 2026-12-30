@@ -1,4 +1,16 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { supabase } from '../lib/supabaseClient';
+import {
+  deleteProjectById,
+  getProjectById,
+  listProjectChanges,
+  listProjects,
+  mapProjectRowToCard,
+  saveProject,
+  saveProjectChanges,
+  updateProjectChangeStatus,
+} from '../lib/projectService';
+import { detectProjectChanges } from '../lib/changeDetection';
 import {
   INITIAL_BRIEF,
   INITIAL_CHANGES,
@@ -10,11 +22,46 @@ const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [projects, setProjects] = useState(INITIAL_PROJECTS);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectsError, setProjectsError] = useState('');
+  const [activeProjectId, setActiveProjectId] = useState(null);
+  const [activeProjectVersion, setActiveProjectVersion] = useState(0);
   const [brief, setBrief] = useState(INITIAL_BRIEF);
   const [extractResult, setExtractResult] = useState(null);
   const [changes, setChanges] = useState(INITIAL_CHANGES);
   const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (!mounted) return;
+        setUser(session?.user ?? null);
+        setAuthLoading(false);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setUser(null);
+        setAuthLoading(false);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      setUser(session?.user ?? null);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const showToast = (message) => {
     setToast(message);
@@ -23,39 +70,186 @@ export function AppProvider({ children }) {
     }, 2600);
   };
 
-  const login = (email) => {
-    setUser({ email: email || 'maya@clearbrief.studio' });
-    showToast(`Signed in as ${email || 'maya@clearbrief.studio'}`);
+  const refreshProjects = useCallback(async (userId) => {
+    if (!userId) {
+      setProjects(INITIAL_PROJECTS);
+      setProjectsError('');
+      setProjectsLoading(false);
+      return;
+    }
+
+    setProjectsLoading(true);
+    setProjectsError('');
+    const { data, error } = await listProjects(userId);
+    if (error) {
+      setProjects([]);
+      setProjectsError(error.message || 'Could not load your saved projects.');
+    } else {
+      setProjects(data);
+    }
+    setProjectsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (user?.id) {
+      refreshProjects(user.id);
+    } else {
+      setProjects(INITIAL_PROJECTS);
+      setProjectsError('');
+      setProjectsLoading(false);
+      setActiveProjectId(null);
+      setActiveProjectVersion(0);
+    }
+  }, [authLoading, user?.id, refreshProjects]);
+
+  const login = async (email, password) => {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) {
+      return { data: null, error };
+    }
+    setUser(data.session?.user ?? data.user ?? null);
+    showToast(`Signed in as ${data.user?.email ?? email}`);
+    return { data, error: null };
   };
 
-  const signup = (email) => {
-    setUser({ email: email || 'maya@clearbrief.studio' });
-    showToast(`Account created for ${email || 'maya@clearbrief.studio'}`);
+  const signup = async (email, password, fullName) => {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+        },
+      },
+    });
+    if (error) {
+      return { data: null, error };
+    }
+    if (data.session) {
+      setUser(data.session.user ?? data.user ?? null);
+      showToast(`Account created for ${data.user?.email ?? email}`);
+    } else {
+      showToast('Check your email to confirm your account.');
+    }
+    return { data, error: null };
   };
 
-  const logout = () => {
+  const logout = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      showToast(error.message || 'Could not sign out');
+      return { error };
+    }
     setUser(null);
     showToast('Signed out');
+    return { error: null };
   };
 
-  const deleteProject = (id) => {
+  const deleteProject = async (id) => {
+    if (user?.id) {
+      const { error } = await deleteProjectById(id, user.id);
+      if (error) {
+        showToast(error.message || 'Could not delete project');
+        return { error };
+      }
+      if (activeProjectId === id) {
+        setActiveProjectId(null);
+        setActiveProjectVersion(0);
+      }
+    }
     setProjects((prev) => prev.filter((p) => p.id !== id));
     showToast('Project deleted');
+    return { error: null };
   };
 
-  const saveExtractResult = (projectName, result) => {
+  const openProject = async (projectId) => {
+    if (!user?.id) {
+      return { data: null, error: new Error('You must be signed in to open a saved project.') };
+    }
+
+    const { data, error } = await getProjectById(projectId, user.id);
+    if (error) {
+      showToast(error.message || 'Could not load project');
+      return { data: null, error };
+    }
+
+    const { project, items } = data;
+    setActiveProjectId(project.id);
+    setActiveProjectVersion(project.version ?? 1);
+    setBrief({
+      ...INITIAL_BRIEF,
+      projectName: project.title,
+      rawMessage: project.original_message || '',
+      briefText: project.brief_text || '',
+      checklist: Array.isArray(project.checklist) ? project.checklist : [],
+      questions: Array.isArray(project.questions) ? project.questions : [],
+    });
+    setExtractResult({
+      original_message: project.original_message || '',
+      items: items.map((item) => ({
+        category: item.category,
+        text: item.text,
+        status: item.status,
+        quote: item.quote ?? '',
+        warning: item.warning ?? null,
+      })),
+      rejected: Array.isArray(project.rejected_items) ? project.rejected_items : [],
+    });
+
+    return { data, error: null };
+  };
+
+  const buildBriefFromExtraction = (projectName, result) => {
+    const items = Array.isArray(result?.items) ? result.items : [];
+    const confirmed = items.filter((i) => i.status === 'confirmed');
+    const unclear = items.filter((i) => i.status === 'unclear');
+    const missing = items.filter((i) => i.status === 'missing');
+
+    const lines = [`Project: ${projectName}`];
+    if (confirmed.length > 0) {
+      lines.push(`Confirmed: ${confirmed.map((i) => i.text).join('; ')}`);
+    }
+    if (unclear.length > 0) {
+      lines.push(`Unclear: ${unclear.map((i) => i.text).join('; ')}`);
+    }
+    if (missing.length > 0) {
+      lines.push(`Missing: ${missing.map((i) => i.category).join(', ')} (to be confirmed)`);
+    }
+    return lines.join('\n');
+  };
+
+  const saveExtractResult = (projectName, result, options = {}) => {
     const cleanName = projectName.trim() || 'New Client Project';
+    if (options.preserveActiveProject && options.projectId) {
+      setActiveProjectId(options.projectId);
+      if (typeof options.currentVersion === 'number') {
+        setActiveProjectVersion(options.currentVersion);
+      }
+    } else if (!options.preserveActiveProject) {
+      setActiveProjectId(null);
+      setActiveProjectVersion(0);
+    }
     setExtractResult(result);
     setBrief((prev) => ({
       ...prev,
       projectName: cleanName,
       rawMessage: result.original_message,
+      briefText: buildBriefFromExtraction(cleanName, result),
+      checklist: options.preserveActiveProject ? prev.checklist : [],
+      questions: options.preserveActiveProject ? prev.questions : [],
     }));
   };
 
   const analyzeRequest = (projectName, rawMessage) => {
     const cleanName = projectName.trim() || 'New Client Project';
     const cleanMsg = rawMessage.trim() || SAMPLE_MESSAGE;
+    setActiveProjectId(null);
+    setActiveProjectVersion(0);
+    setExtractResult(null);
     setBrief({
       ...INITIAL_BRIEF,
       projectName: cleanName,
@@ -77,7 +271,77 @@ export function AppProvider({ children }) {
     }));
   };
 
-  const approveBrief = () => {
+  const approveBrief = async () => {
+    if (user?.id) {
+      const originalMessage = extractResult?.original_message ?? brief.rawMessage ?? '';
+      const itemsToSave = Array.isArray(extractResult?.items) ? extractResult.items : [];
+      const rejectedToSave = Array.isArray(extractResult?.rejected) ? extractResult.rejected : [];
+
+      let previousItems = [];
+      let previousVersion = activeProjectVersion;
+      if (activeProjectId) {
+        const { data: prevData } = await getProjectById(activeProjectId, user.id);
+        if (prevData) {
+          previousItems = prevData.items ?? [];
+          previousVersion = prevData.project?.version ?? activeProjectVersion;
+        }
+      }
+
+      const detected =
+        activeProjectId && (previousItems.length > 0 || itemsToSave.length > 0)
+          ? detectProjectChanges(previousItems, itemsToSave)
+          : [];
+      const hasChanges = detected.some((c) => c.changeType !== 'unchanged');
+
+      const { data: savedProject, error } = await saveProject({
+        userId: user.id,
+        projectId: activeProjectId,
+        title: brief.projectName,
+        status: hasChanges ? 'changes' : 'approved',
+        summary: brief.briefText.split('\n')[0] || '',
+        originalMessage,
+        briefText: brief.briefText,
+        checklist: brief.checklist,
+        questions: brief.questions,
+        rejectedItems: rejectedToSave,
+        items: itemsToSave,
+        currentVersion: previousVersion,
+      });
+
+      if (error) {
+        showToast(error.message || 'Could not save project');
+        return { data: null, hasChanges: false, error };
+      }
+
+      if (activeProjectId && detected.length > 0) {
+        const { data: savedChanges, error: changesError } = await saveProjectChanges({
+          userId: user.id,
+          projectId: savedProject.id,
+          oldVersion: previousVersion,
+          newVersion: savedProject.version ?? previousVersion + 1,
+          detectedChanges: detected,
+        });
+        if (changesError) {
+          showToast(changesError.message || 'Project saved, but could not persist scope changes');
+          return { data: savedProject, hasChanges, error: changesError };
+        }
+        if (savedChanges) {
+          setChanges(savedChanges);
+        }
+      }
+
+      setActiveProjectId(savedProject.id);
+      setActiveProjectVersion(savedProject.version ?? 1);
+      const card = mapProjectRowToCard(savedProject);
+      setProjects((prev) => [card, ...prev.filter((p) => p.id !== card.id)]);
+      showToast(
+        hasChanges
+          ? 'Project updated — scope changes saved'
+          : 'Brief approved and saved to Projects'
+      );
+      return { data: savedProject, hasChanges, error: null };
+    }
+
     setProjects((prev) => {
       const exists = prev.some(
         (p) => p.title.toLowerCase() === brief.projectName.toLowerCase()
@@ -104,28 +368,57 @@ export function AppProvider({ children }) {
       ];
     });
     showToast('Brief approved and saved to Projects');
+    return { data: null, error: null };
   };
 
-  const updateChangeStatus = (id, status) => {
-    setChanges((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, status } : c))
-    );
+  const loadProjectChanges = async (projectId) => {
+    if (!user?.id) return { data: INITIAL_CHANGES, error: null };
+    const { data, error } = await listProjectChanges(projectId, user.id);
+    if (error) {
+      showToast(error.message || 'Could not load scope changes');
+      return { data: null, error };
+    }
+    setChanges(data);
+    return { data, error: null };
+  };
+
+  const updateChangeStatus = async (id, status) => {
     const labelMap = {
       accepted: 'Change accepted',
       kept: 'Kept old value',
       asked: 'Follow-up question queued for client',
     };
+
+    if (user?.id && typeof id === 'string' && !id.startsWith('chg-')) {
+      const { error } = await updateProjectChangeStatus(id, user.id, status);
+      if (error) {
+        showToast(error.message || 'Could not update change status');
+        return { error };
+      }
+    }
+
+    setChanges((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, status } : c))
+    );
     showToast(labelMap[status] || 'Updated');
+    return { error: null };
   };
 
   return (
     <AppContext.Provider
       value={{
         user,
+        authLoading,
         login,
         signup,
         logout,
         projects,
+        projectsLoading,
+        projectsError,
+        activeProjectId,
+        activeProjectVersion,
+        refreshProjects,
+        openProject,
         deleteProject,
         brief,
         extractResult,
@@ -135,6 +428,7 @@ export function AppProvider({ children }) {
         toggleChecklistItem,
         approveBrief,
         changes,
+        loadProjectChanges,
         updateChangeStatus,
         toast,
         showToast,

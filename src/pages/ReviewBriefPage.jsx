@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
@@ -135,6 +135,8 @@ function StatusRoofCard({
 export default function ReviewBriefPage() {
   const { brief, extractResult, updateBriefText, toggleChecklistItem, approveBrief, showToast } =
     useApp();
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const navigate = useNavigate();
 
   const confirmedItems = extractResult
@@ -157,9 +159,17 @@ export default function ReviewBriefPage() {
     }
   };
 
-  const handleApprove = () => {
-    approveBrief();
-    navigate('/projects');
+  const handleApprove = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setSaveError('');
+    const { hasChanges, error } = await approveBrief();
+    setIsSaving(false);
+    if (error) {
+      setSaveError(error.message || 'Could not save project. Please try again.');
+      return;
+    }
+    navigate(hasChanges ? '/changes' : '/projects');
   };
 
   return (
@@ -185,13 +195,23 @@ export default function ReviewBriefPage() {
           </button>
           <button
             type="button"
+            disabled={isSaving}
             onClick={handleApprove}
-            className="sketch-btn rich-btn-orange px-6 py-2 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer"
+            className="sketch-btn rich-btn-orange px-6 py-2 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0"
           >
-            Approve
+            {isSaving ? 'Saving…' : 'Approve'}
           </button>
         </div>
       </div>
+
+      {saveError && (
+        <div
+          role="alert"
+          className="sketch-card bg-[#FFDAD6] border-2 border-[#08132B] rich-offset-navy p-4"
+        >
+          <p className="font-body text-body-sm text-[#93000A]">{saveError}</p>
+        </div>
+      )}
 
       {/* Main 2-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">

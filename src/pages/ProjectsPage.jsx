@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
@@ -28,15 +28,72 @@ function ProjectBadge({ status, label }) {
 }
 
 export default function ProjectsPage() {
-  const { projects, deleteProject } = useApp();
+  const {
+    user,
+    projects,
+    projectsLoading,
+    projectsError,
+    refreshProjects,
+    openProject,
+    loadProjectChanges,
+    deleteProject,
+  } = useApp();
+  const [openingId, setOpeningId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const navigate = useNavigate();
 
-  const handleOpen = (project) => {
+  const handleOpen = async (project) => {
     if (project.status === 'changes') {
+      if (user?.id) {
+        setOpeningId(project.id);
+        const { error } = await loadProjectChanges(project.id);
+        setOpeningId(null);
+        if (error) return;
+      }
       navigate('/changes');
-    } else {
-      navigate('/review-brief');
+      return;
     }
+
+    if (user?.id) {
+      setOpeningId(project.id);
+      const { error } = await openProject(project.id);
+      setOpeningId(null);
+      if (error) return;
+    }
+    navigate('/review-brief');
+  };
+
+  const handleUpdate = async (project) => {
+    if (user?.id) {
+      setOpeningId(project.id);
+      const { data, error } = await openProject(project.id);
+      setOpeningId(null);
+      if (error || !data) return;
+      navigate('/new-request', {
+        state: {
+          updateProjectId: project.id,
+          projectName: data.project.title,
+          originalMessage: data.project.original_message || '',
+          currentVersion: data.project.version ?? 1,
+        },
+      });
+      return;
+    }
+
+    navigate('/new-request', {
+      state: {
+        updateProjectId: project.id,
+        projectName: project.title,
+        originalMessage: '',
+        currentVersion: project.version ?? 1,
+      },
+    });
+  };
+
+  const handleDelete = async (id) => {
+    setDeletingId(id);
+    await deleteProject(id);
+    setDeletingId(null);
   };
 
   return (
@@ -61,7 +118,29 @@ export default function ProjectsPage() {
       </div>
 
       {/* 3-Column Triangle-Roof Project Cards */}
-      {projects.length === 0 ? (
+      {projectsError && (
+        <div
+          role="alert"
+          className="sketch-card bg-[#FFDAD6] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="font-body text-body-sm text-[#93000A]">{projectsError}</p>
+          {user?.id && (
+            <button
+              type="button"
+              onClick={() => refreshProjects(user.id)}
+              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-4 py-1.5 font-label text-label-sm hover:bg-[#EFE3CC] transition-colors cursor-pointer self-start sm:self-auto"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {projectsLoading ? (
+        <div className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 text-center">
+          <p className="font-body text-body-lg text-white">Loading your projects…</p>
+        </div>
+      ) : projects.length === 0 ? (
         <div className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 text-center">
           <p className="font-body text-body-lg text-white">No projects yet.</p>
           <Link
@@ -115,20 +194,30 @@ export default function ProjectsPage() {
                   <p className="font-body text-body-sm rich-card-body">{project.summary}</p>
                 </div>
 
-                <div className="flex items-center gap-3 pt-2">
+                <div className="flex items-center gap-2 pt-2">
                   <button
                     type="button"
+                    disabled={openingId === project.id || deletingId === project.id}
                     onClick={() => handleOpen(project)}
-                    className="sketch-btn rich-btn-orange flex-1 py-2 px-4 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer"
+                    className="sketch-btn rich-btn-orange flex-1 py-2 px-3 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0"
                   >
-                    Open
+                    {openingId === project.id ? 'Opening…' : 'Open'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteProject(project.id)}
-                    className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2 px-4 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+                    disabled={openingId === project.id || deletingId === project.id}
+                    onClick={() => handleUpdate(project)}
+                    className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2 px-3 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
                   >
-                    Delete
+                    Update
+                  </button>
+                  <button
+                    type="button"
+                    disabled={openingId === project.id || deletingId === project.id}
+                    onClick={() => handleDelete(project.id)}
+                    className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2 px-3 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                  >
+                    {deletingId === project.id ? 'Deleting…' : 'Delete'}
                   </button>
                 </div>
               </div>

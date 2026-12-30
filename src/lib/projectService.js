@@ -1,0 +1,264 @@
+import { supabase } from './supabaseClient';
+
+function formatUpdatedAt(isoString) {
+  if (!isoString) return 'Updated just now';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'Updated just now';
+  return `Updated ${date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })}`;
+}
+
+function getBadgeForStatus(status) {
+  if (status === 'changes') return { badgeLabel: 'Changes', icon: 'description', accent: 'orange' };
+  if (status === 'draft') return { badgeLabel: 'Draft', icon: 'edit_note', accent: 'navy' };
+  return { badgeLabel: 'Approved', icon: 'check_box', accent: 'navy' };
+}
+
+export function mapProjectRowToCard(row) {
+  const { badgeLabel, icon, accent } = getBadgeForStatus(row.status);
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    summary: row.summary || (row.brief_text ? row.brief_text.split('\n')[0] : ''),
+    updatedAt: formatUpdatedAt(row.updated_at),
+    version: row.version ?? 1,
+    badgeLabel,
+    icon,
+    accent,
+  };
+}
+
+export async function listProjects(userId) {
+  const { data, error } = await supabase
+    .from('projects')
+    .select('id, title, status, summary, brief_text, version, created_at, updated_at')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false });
+
+  if (error) return { data: null, error };
+  return { data: (data ?? []).map(mapProjectRowToCard), error: null };
+}
+
+export async function getProjectById(projectId, userId) {
+  const { data: project, error: projectError } = await supabase
+    .from('projects')
+    .select('*')
+    .eq('id', projectId)
+    .eq('user_id', userId)
+    .single();
+
+  if (projectError) return { data: null, error: projectError };
+
+  const { data: items, error: itemsError } = await supabase
+    .from('project_items')
+    .select('id, category, text, status, quote, warning, sort_order')
+    .eq('project_id', projectId)
+    .eq('user_id', userId)
+    .order('sort_order', { ascending: true });
+
+  if (itemsError) return { data: null, error: itemsError };
+
+  return {
+    data: {
+      project,
+      items: items ?? [],
+    },
+    error: null,
+  };
+}
+
+export async function saveProject({
+  userId,
+  projectId = null,
+  title,
+  status = 'approved',
+  summary = '',
+  originalMessage = '',
+  briefText = '',
+  checklist = [],
+  questions = [],
+  rejectedItems = [],
+  items = [],
+  currentVersion = 0,
+}) {
+  const nextSummary = summary || (briefText ? briefText.split('\n')[0] : '');
+
+  let savedProject;
+
+  if (projectId) {
+    const { data, error } = await supabase
+      .from('projects')
+      .update({
+        title,
+        status,
+        summary: nextSummary,
+        original_message: originalMessage,
+        brief_text: briefText,
+        checklist,
+        questions,
+        rejected_items: rejectedItems,
+        version: currentVersion + 1,
+      })
+      .eq('id', projectId)
+      .eq('user_id', userId)
+      .select('*')
+      .single();
+
+    if (error) return { data: null, error };
+    savedProject = data;
+
+    // Replace items for the updated version so classifications stay in sync
+    const { error: deleteItemsError } = await supabase
+      .from('project_items')
+      .delete()
+      .eq('project_id', savedProject.id)
+      .eq('user_id', userId);
+
+    if (deleteItemsError) return { data: null, error: deleteItemsError };
+  } else {
+    const { data, error } = await supabase
+      .from('projects')
+      .insert({
+        user_id: userId,
+        title,
+        status,
+        summary: nextSummary,
+        original_message: originalMessage,
+        brief_text: briefText,
+        checklist,
+        questions,
+        rejected_items: rejectedItems,
+        version: 1,
+      })
+      .select('*')
+      .single();
+
+    if (error) return { data: null, error };
+    savedProject = data;
+  }
+
+  if (Array.isArray(items) && items.length > 0) {
+    const itemRows = items.map((item, idx) => ({
+      project_id: savedProject.id,
+      user_id: userId,
+      category: item.category,
+      text: item.text,
+      status: item.status,
+      quote: item.quote ?? '',
+      warning: item.warning ?? null,
+      sort_order: idx,
+    }));
+
+    const { error: insertItemsError } = await supabase
+      .from('project_items')
+      .insert(itemRows);
+
+    if (insertItemsError) return { data: null, error: insertItemsError };
+  }
+
+  return { data: savedProject, error: null };
+}
+
+export async function deleteProjectById(projectId, userId) {
+  const { error } = await supabase
+    .from('projects')
+    .delete()
+    .eq('id', projectId)
+    .eq('user_id', userId);
+
+  return { error };
+}
+
+function formatCategoryTitle(category) {
+  return String(category || 'requirement')
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+export function mapChangeRowToCard(row) {
+  const accent =
+    row.change_type === 'modified' || row.change_type === 'added' || row.change_type === 'removed'
+      ? 'orange'
+      : 'navy';
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    title: formatCategoryTitle(row.category),
+    category: row.category,
+    changeType: row.change_type,
+    oldValue: row.old_value || '',
+    newValue: row.new_value || '',
+    oldStatus: row.old_status,
+    newStatus: row.new_status,
+    quote: row.quote ? `"${row.quote}"` : '',
+    oldVersion: row.old_version,
+    newVersion: row.new_version,
+    status: row.status,
+    accent,
+  };
+}
+
+export async function saveProjectChanges({
+  userId,
+  projectId,
+  oldVersion,
+  newVersion,
+  detectedChanges = [],
+}) {
+  if (!Array.isArray(detectedChanges) || detectedChanges.length === 0) {
+    return { data: [], error: null };
+  }
+
+  const rows = detectedChanges.map((chg) => ({
+    project_id: projectId,
+    user_id: userId,
+    change_type: chg.changeType,
+    category: chg.category,
+    old_value: chg.oldValue ?? '',
+    new_value: chg.newValue ?? '',
+    old_status: chg.oldStatus ?? null,
+    new_status: chg.newStatus ?? null,
+    quote: chg.quote ?? '',
+    old_version: oldVersion,
+    new_version: newVersion,
+    status: chg.changeType === 'unchanged' ? 'kept' : 'pending',
+  }));
+
+  const { data, error } = await supabase
+    .from('project_changes')
+    .insert(rows)
+    .select('*');
+
+  if (error) return { data: null, error };
+  return { data: (data ?? []).map(mapChangeRowToCard), error: null };
+}
+
+export async function listProjectChanges(projectId, userId) {
+  const { data, error } = await supabase
+    .from('project_changes')
+    .select('*')
+    .eq('project_id', projectId)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) return { data: null, error };
+  return { data: (data ?? []).map(mapChangeRowToCard), error: null };
+}
+
+export async function updateProjectChangeStatus(changeId, userId, status) {
+  const { data, error } = await supabase
+    .from('project_changes')
+    .update({ status })
+    .eq('id', changeId)
+    .eq('user_id', userId)
+    .select('*')
+    .single();
+
+  if (error) return { data: null, error };
+  return { data: mapChangeRowToCard(data), error: null };
+}

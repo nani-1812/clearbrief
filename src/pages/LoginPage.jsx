@@ -8,6 +8,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [errors, setErrors] = useState({});
+  const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { login, signup } = useApp();
   const navigate = useNavigate();
@@ -29,32 +31,62 @@ export default function LoginPage() {
     return nextErrors;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
 
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      setAuthError('');
+      setAuthNotice('');
       return;
     }
 
     setErrors({});
+    setAuthError('');
+    setAuthNotice('');
     setIsSubmitting(true);
-    setTimeout(() => {
+
+    try {
+      const trimmedEmail = email.trim();
       if (mode === 'login') {
-        login(email.trim());
+        const { data, error } = await login(trimmedEmail, password);
+        if (error) {
+          setAuthError(error.message || 'Unable to log in. Please check your credentials.');
+          return;
+        }
+        if (data?.session) {
+          navigate('/projects');
+        } else {
+          setAuthError('No active session was returned. Please try again.');
+        }
       } else {
-        signup(email.trim());
+        const { data, error } = await signup(trimmedEmail, password, fullName.trim());
+        if (error) {
+          setAuthError(error.message || 'Unable to create account. Please try again.');
+          return;
+        }
+        if (data?.session) {
+          navigate('/projects');
+        } else {
+          setAuthNotice(
+            'Account created. Please check your email to confirm your address before logging in.'
+          );
+        }
       }
+    } catch (err) {
+      setAuthError(err?.message || 'An unexpected authentication error occurred.');
+    } finally {
       setIsSubmitting(false);
-      navigate('/projects');
-    }, 300);
+    }
   };
 
   const toggleMode = () => {
     setMode((m) => (m === 'login' ? 'signup' : 'login'));
     setErrors({});
+    setAuthError('');
+    setAuthNotice('');
   };
 
   return (
@@ -122,6 +154,24 @@ export default function LoginPage() {
                 : 'Create a team account to start turning messy requests into clear briefs.'}
             </p>
           </div>
+
+          {authError && (
+            <p
+              role="alert"
+              className="font-body text-body-sm text-[#FFDAD6] bg-[#93000A]/40 border border-[#FFDAD6]/50 rounded-xs px-3 py-2"
+            >
+              {authError}
+            </p>
+          )}
+
+          {authNotice && (
+            <p
+              role="status"
+              className="font-body text-body-sm text-[#08132B] bg-[#FAF4E8] border-2 border-[#08132B] rounded-xs px-3 py-2"
+            >
+              {authNotice}
+            </p>
+          )}
 
           {mode === 'signup' && (
             <div className="flex flex-col gap-1.5">

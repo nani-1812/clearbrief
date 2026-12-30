@@ -18,8 +18,25 @@ function ChangeStatusPill({ status }) {
   );
 }
 
+function ChangeTypeBadge({ changeType }) {
+  if (!changeType) return null;
+  const styles = {
+    added: 'bg-[#4ADE80] text-[#08132B]',
+    removed: 'bg-[#FCA5A5] text-[#08132B]',
+    modified: 'bg-[#FACC15] text-[#08132B]',
+    unchanged: 'bg-[#D5E8EC] text-[#08132B]',
+  }[changeType] || 'bg-[#FAF4E8] text-[#08132B]';
+
+  const label = changeType.charAt(0).toUpperCase() + changeType.slice(1);
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-xs border border-[#08132B] font-label text-label-sm whitespace-nowrap ${styles}`}>
+      {label}
+    </span>
+  );
+}
+
 export default function ChangesPage() {
-  const { changes, updateChangeStatus } = useApp();
+  const { changes, brief, updateChangeStatus } = useApp();
 
   return (
     <div className="flex flex-col gap-8">
@@ -30,7 +47,7 @@ export default function ChangesPage() {
             Scope <span className="italic rich-accent-orange-text">changes</span> detected.
           </h1>
           <p className="font-body text-body-md rich-ink-muted mt-1">
-            Northside Bakery Website — Compare old brief values against the client&apos;s latest message.
+            {brief?.projectName || 'Northside Bakery Website'} — Compare old brief values against the client&apos;s latest message.
           </p>
         </div>
 
@@ -44,57 +61,75 @@ export default function ChangesPage() {
 
       {/* Change Cards */}
       <div className="flex flex-col gap-6">
-        {changes.map((chg) => (
-          <section
-            key={chg.id}
-            className={`sketch-card rich-card-teal ${
-              chg.accent === 'orange' ? 'rich-offset-orange' : 'rich-offset-navy'
-            } border-2 p-6 flex flex-col gap-4`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-headline text-title-lg text-white">{chg.title}</h2>
-                <span className="bg-[#FAF4E8] text-[#08132B] border border-[#08132B] px-2.5 py-0.5 rounded-xs font-mono text-mono-sm line-through">
-                  {chg.oldValue}
-                </span>
-                <span className="text-white font-bold">→</span>
-                <span className="bg-[#B83B0A] text-white border border-[#08132B] px-2.5 py-0.5 rounded-xs font-mono text-mono-sm font-bold">
-                  {chg.newValue}
-                </span>
+        {changes.length === 0 ? (
+          <div className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 text-center">
+            <p className="font-body text-body-lg text-white">No scope changes detected yet.</p>
+          </div>
+        ) : (
+          changes.map((chg) => (
+            <section
+              key={chg.id}
+              className={`sketch-card rich-card-teal ${
+                chg.accent === 'orange' ? 'rich-offset-orange' : 'rich-offset-navy'
+              } border-2 p-6 flex flex-col gap-4`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="font-headline text-title-lg text-white">{chg.title}</h2>
+                  <ChangeTypeBadge changeType={chg.changeType} />
+                  {chg.oldVersion && chg.newVersion && (
+                    <span className="font-mono text-mono-sm text-[#D5E8EC]">
+                      v{chg.oldVersion} → v{chg.newVersion}
+                    </span>
+                  )}
+                  {chg.oldValue && (
+                    <span className="bg-[#FAF4E8] text-[#08132B] border border-[#08132B] px-2.5 py-0.5 rounded-xs font-mono text-mono-sm line-through">
+                      {chg.oldValue}
+                    </span>
+                  )}
+                  {chg.oldValue && chg.newValue && <span className="text-white font-bold">→</span>}
+                  {chg.newValue && (
+                    <span className="bg-[#B83B0A] text-white border border-[#08132B] px-2.5 py-0.5 rounded-xs font-mono text-mono-sm font-bold">
+                      {chg.newValue}
+                    </span>
+                  )}
+                </div>
+
+                <ChangeStatusPill status={chg.status} />
               </div>
 
-              <ChangeStatusPill status={chg.status} />
-            </div>
+              {chg.quote && (
+                <p className="font-body text-body-md rich-card-body">
+                  Client quote: {chg.quote}
+                </p>
+              )}
 
-            <p className="font-body text-body-md rich-card-body">
-              Client quote: {chg.quote}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => updateChangeStatus(chg.id, 'accepted')}
-                className="sketch-btn rich-btn-orange px-5 py-2 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer"
-              >
-                Accept
-              </button>
-              <button
-                type="button"
-                onClick={() => updateChangeStatus(chg.id, 'kept')}
-                className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
-              >
-                Keep old
-              </button>
-              <button
-                type="button"
-                onClick={() => updateChangeStatus(chg.id, 'asked')}
-                className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
-              >
-                Ask client
-              </button>
-            </div>
-          </section>
-        ))}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => updateChangeStatus(chg.id, 'accepted')}
+                  className="sketch-btn rich-btn-orange px-5 py-2 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateChangeStatus(chg.id, 'kept')}
+                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+                >
+                  Keep old
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateChangeStatus(chg.id, 'asked')}
+                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+                >
+                  Ask client
+                </button>
+              </div>
+            </section>
+          ))
+        )}
       </div>
     </div>
   );
