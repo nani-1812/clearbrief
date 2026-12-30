@@ -9,6 +9,13 @@ export function isSameMessage(a, b) {
   return normalize(a) === normalize(b);
 }
 
+function shouldIgnoreItem(item) {
+  return (
+    item?.status === 'missing' ||
+    normalize(item?.text) === 'to be confirmed'
+  );
+}
+
 /**
  * Compare previously saved project items against newly submitted items.
  * Returns a list of change records with type:
@@ -19,8 +26,12 @@ export function detectProjectChanges(oldItems = [], newItems = [], newMessage = 
   const usedNewIndices = new Set();
   const normalizedNewMessage = normalize(newMessage);
 
-  const oldPool = oldItems.map((item, idx) => ({ item, idx }));
-  const newPool = newItems.map((item, idx) => ({ item, idx }));
+  const oldPool = oldItems
+    .filter((item) => !shouldIgnoreItem(item))
+    .map((item, idx) => ({ item, idx }));
+  const newPool = newItems
+    .filter((item) => !shouldIgnoreItem(item))
+    .map((item, idx) => ({ item, idx }));
 
   // 1. Match by exact (category + normalized text) or by same non-empty quote
   const remainingOld = [];
