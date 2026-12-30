@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
@@ -34,44 +34,37 @@ function StatusRoofCard({
   items,
   structuredItems,
   quote,
-  icon,
-  badgeColor,
-  offsetClass,
+  headerBgClass,
+  shadowStyle,
+  isOpen,
+  onOpen,
+  onClose,
+  onToggle,
 }) {
   const hasStructured = Array.isArray(structuredItems);
+  const isMissing = title === 'Missing';
 
   return (
-    <div className="flex flex-col">
-      <svg
-        viewBox="0 0 260 44"
-        className="w-full h-11 -mb-0.5 block"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M2 42 L130 4 L258 42 Z"
-          fill="#154E5C"
-          stroke="#08132B"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-      </svg>
-
-      <div className="relative -mt-7 mb-1.5 flex justify-center pointer-events-none">
-        <span
-          className={`material-symbols-outlined text-[16px] text-[#08132B] px-1 py-0.5 rounded-xs border border-[#08132B] ${badgeColor}`}
-        >
-          {icon}
-        </span>
+    <div
+      onMouseEnter={onOpen}
+      onMouseLeave={onClose}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      style={shadowStyle}
+      className={`relative sketch-card rich-card-teal border-2 overflow-hidden flex flex-col cursor-pointer transition-transform duration-150 ease-out origin-center ${
+        isOpen ? 'scale-[1.03] z-30' : 'scale-100 z-0'
+      }`}
+    >
+      <div className={`${headerBgClass} border-b-2 border-[#08132B] px-4 py-2.5`}>
+        <h3 className="font-headline text-title-md text-[#08132B]">
+          {title}
+        </h3>
       </div>
 
-      <div
-        className={`sketch-card-roof-body rich-card-teal ${offsetClass} border-2 p-4 pt-3 flex-1 flex flex-col justify-between gap-3`}
-      >
+      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
         <div className="flex flex-col gap-2">
-          <h3 className="font-headline text-title-md text-white flex items-center gap-1.5">
-            {title}
-          </h3>
           {hasStructured ? (
             structuredItems.length === 0 ? (
               <p className="font-body text-body-sm text-[#D5E8EC]">
@@ -84,25 +77,20 @@ function StatusRoofCard({
                     key={`${item.category}-${idx}`}
                     className="border-t border-white/20 first:border-t-0 pt-2 first:pt-0 flex flex-col gap-1"
                   >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded-xs border border-[#08132B] font-label text-[11px] font-bold text-[#08132B] ${badgeColor}`}
-                      >
-                        {STATUS_LABELS[item.status] || item.status}
-                      </span>
-                      <span className="font-mono text-[11px] text-[#D5E8EC]">
-                        {formatCategory(item.category)}
-                      </span>
-                    </div>
-                    <p className="text-white leading-snug">{item.text}</p>
-                    {item.quote ? (
-                      <p className="font-mono text-[11px] leading-snug text-[#D5E8EC]">
-                        Quote: &ldquo;{item.quote}&rdquo;
-                      </p>
-                    ) : (
-                      <p className="font-mono text-[11px] leading-snug text-[#D5E8EC]">
-                        No quote provided
-                      </p>
+                    <span className="font-mono text-[11px] text-[#D5E8EC]">
+                      {formatCategory(item.category)}
+                    </span>
+                    <p className="text-white leading-snug break-words">{item.text}</p>
+                    {isOpen && (
+                      isMissing ? (
+                        <p className="font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
+                          Not mentioned in the client&apos;s message
+                        </p>
+                      ) : item.quote ? (
+                        <p className="font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
+                          Quote: &ldquo;{item.quote}&rdquo;
+                        </p>
+                      ) : null
                     )}
                     {item.warning && (
                       <p className="bg-[#FFDAD6] text-[#93000A] border border-[#08132B] rounded-xs px-2 py-1 text-[11px] leading-snug">
@@ -116,15 +104,15 @@ function StatusRoofCard({
           ) : (
             <ul className="flex flex-col gap-1.5 font-body text-body-sm rich-card-body">
               {items.map((item, idx) => (
-                <li key={idx}>{item}</li>
+                <li key={idx} className="break-words">{item}</li>
               ))}
             </ul>
           )}
         </div>
 
-        {!hasStructured && (
-          <p className="font-mono text-[11px] leading-snug text-[#D5E8EC] border-t border-white/20 pt-2">
-            {quote}
+        {!hasStructured && isOpen && (
+          <p className="font-mono text-[11px] leading-snug text-[#D5E8EC] border-t border-white/20 pt-2 break-words">
+            {isMissing ? "Not mentioned in the client's message" : quote}
           </p>
         )}
       </div>
@@ -149,7 +137,19 @@ export default function ReviewBriefPage() {
   const [editingIndex, setEditingIndex] = useState(null);
   const [editingText, setEditingText] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
+  const [activeColumn, setActiveColumn] = useState(null);
+  const columnsRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (columnsRef.current && !columnsRef.current.contains(event.target)) {
+        setActiveColumn(null);
+      }
+    };
+    document.addEventListener('click', handleOutsideClick);
+    return () => document.removeEventListener('click', handleOutsideClick);
+  }, []);
 
   const toggleQuestionSelection = (idx) => {
     setSelectedQuestions((prev) =>
@@ -320,33 +320,42 @@ export default function ReviewBriefPage() {
         </section>
 
         <div className="w-full flex flex-col gap-gutter-lg">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+          <div ref={columnsRef} className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md overflow-visible">
             <StatusRoofCard
               title="Confirmed"
               items={brief.confirmed}
               structuredItems={confirmedItems}
               quote={brief.confirmedQuote}
-              icon="check"
-              badgeColor="bg-[#4ADE80]"
-              offsetClass="rich-offset-navy"
+              headerBgClass="bg-[#4ADE80]"
+              shadowStyle={{ boxShadow: '4px 4px 0px #4ADE80' }}
+              isOpen={activeColumn === 'confirmed'}
+              onOpen={() => setActiveColumn('confirmed')}
+              onClose={() => setActiveColumn((prev) => (prev === 'confirmed' ? null : prev))}
+              onToggle={() => setActiveColumn((prev) => (prev === 'confirmed' ? null : 'confirmed'))}
             />
             <StatusRoofCard
               title="Unclear"
               items={brief.unclear}
               structuredItems={unclearItems}
               quote={brief.unclearQuote}
-              icon="warning"
-              badgeColor="bg-[#FACC15]"
-              offsetClass="rich-offset-orange"
+              headerBgClass="bg-[#FACC15]"
+              shadowStyle={{ boxShadow: '4px 4px 0px #FACC15' }}
+              isOpen={activeColumn === 'unclear'}
+              onOpen={() => setActiveColumn('unclear')}
+              onClose={() => setActiveColumn((prev) => (prev === 'unclear' ? null : prev))}
+              onToggle={() => setActiveColumn((prev) => (prev === 'unclear' ? null : 'unclear'))}
             />
             <StatusRoofCard
               title="Missing"
               items={brief.missing}
               structuredItems={missingItems}
               quote={brief.missingQuote}
-              icon="remove"
-              badgeColor="bg-[#FCA5A5]"
-              offsetClass="rich-offset-navy"
+              headerBgClass="bg-[#FCA5A5]"
+              shadowStyle={{ boxShadow: '4px 4px 0px #FCA5A5' }}
+              isOpen={activeColumn === 'missing'}
+              onOpen={() => setActiveColumn('missing')}
+              onClose={() => setActiveColumn((prev) => (prev === 'missing' ? null : prev))}
+              onToggle={() => setActiveColumn((prev) => (prev === 'missing' ? null : 'missing'))}
             />
           </div>
 
