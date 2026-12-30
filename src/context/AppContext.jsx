@@ -9,6 +9,7 @@ import {
   saveProject,
   saveProjectChanges,
   updateProjectChangeStatus,
+  updateProjectQuestions,
 } from '../lib/projectService';
 import { detectProjectChanges, isSameMessage } from '../lib/changeDetection';
 import { generateChecklist, generateQuestions } from '../lib/briefGenerator';
@@ -152,6 +153,27 @@ export function AppProvider({ children }) {
     return { error: null };
   };
 
+  const resetPassword = async (email) => {
+    const redirectTo = `${window.location.origin}/reset-password`;
+    const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo,
+    });
+    if (error) {
+      return { data: null, error };
+    }
+    return { data, error: null };
+  };
+
+  const updatePassword = async (newPassword) => {
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (error) {
+      return { data: null, error };
+    }
+    return { data, error: null };
+  };
+
   const deleteProject = async (id) => {
     if (user?.id) {
       const { error } = await deleteProjectById(id, user.id);
@@ -274,6 +296,26 @@ export function AppProvider({ children }) {
         item.id === id ? { ...item, done: !item.done } : item
       ),
     }));
+  };
+
+  const updateQuestion = (index, text) => {
+    setBrief((prev) => ({
+      ...prev,
+      questions: prev.questions.map((q, idx) => (idx === index ? text : q)),
+    }));
+  };
+
+  const saveQuestions = async (nextQuestions) => {
+    if (!user?.id || !activeProjectId) {
+      return { error: null };
+    }
+    const { error } = await updateProjectQuestions(activeProjectId, user.id, nextQuestions);
+    if (error) {
+      showToast(error.message || 'Could not save client questions');
+      return { error };
+    }
+    showToast('Question saved');
+    return { error: null };
   };
 
   const approveBrief = async () => {
@@ -442,6 +484,8 @@ export function AppProvider({ children }) {
         login,
         signup,
         logout,
+        resetPassword,
+        updatePassword,
         projects,
         projectsLoading,
         projectsError,
@@ -456,6 +500,8 @@ export function AppProvider({ children }) {
         analyzeRequest,
         updateBriefText,
         toggleChecklistItem,
+        updateQuestion,
+        saveQuestions,
         approveBrief,
         changes,
         loadProjectChanges,

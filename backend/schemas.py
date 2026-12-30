@@ -109,3 +109,35 @@ class ExtractResponse(BaseModel):
     original_message: str
     items: list[ExtractedItem]
     rejected: list[RejectedItem]
+
+
+class CompareRequest(BaseModel):
+    saved_items: list[ExtractedItem]
+    new_message: str
+
+    @field_validator("new_message")
+    @classmethod
+    def validate_new_message(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("New message cannot be empty.")
+        if len(value) > MAX_MESSAGE_LENGTH:
+            raise ValueError(
+                f"Message is too long ({len(value)} characters). Maximum allowed is {MAX_MESSAGE_LENGTH}."
+            )
+        return value
+
+
+class ConflictItem(BaseModel):
+    old_item: ExtractedItem
+    new_item: LLMItem
+
+
+class LLMCompareResult(BaseModel):
+    added_items: list[LLMItem]
+    conflicts: list[ConflictItem]
+
+
+class CompareResponse(BaseModel):
+    new_message: str
+    added_items: list[ExtractedItem]
+    conflicts: list[ConflictItem]

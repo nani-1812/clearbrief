@@ -78,3 +78,51 @@ export async function extractRequest(message) {
 
   return data;
 }
+
+export async function compareRequest(savedItems, newMessage) {
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl) {
+    throw new Error(
+      'Backend API URL is not configured. Set VITE_API_BASE_URL in your environment before building for production.'
+    );
+  }
+
+  let response;
+  try {
+    response = await fetch(`${baseUrl}/compare`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        saved_items: savedItems,
+        new_message: newMessage,
+      }),
+    });
+  } catch {
+    throw new Error(
+      `Could not reach the backend server at ${baseUrl}. Make sure the FastAPI server is running and try again.`
+    );
+  }
+
+  if (!response.ok) {
+    let errorMessage = `Comparison failed (HTTP ${response.status}).`;
+    try {
+      const payload = await response.json();
+      const formatted = formatErrorDetail(payload?.detail);
+      if (formatted) {
+        errorMessage = formatted;
+      }
+    } catch {
+      return Promise.reject(new Error(errorMessage));
+    }
+    throw new Error(errorMessage);
+  }
+
+  const data = await response.json();
+  if (!data || !Array.isArray(data.added_items) || !Array.isArray(data.conflicts)) {
+    throw new Error('The backend response did not match the expected contract.');
+  }
+
+  return data;
+}

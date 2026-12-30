@@ -133,11 +133,72 @@ function StatusRoofCard({
 }
 
 export default function ReviewBriefPage() {
-  const { brief, extractResult, updateBriefText, toggleChecklistItem, approveBrief, showToast } =
-    useApp();
+  const {
+    brief,
+    extractResult,
+    updateBriefText,
+    toggleChecklistItem,
+    updateQuestion,
+    saveQuestions,
+    approveBrief,
+    showToast,
+  } = useApp();
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [selectedQuestions, setSelectedQuestions] = useState([]);
+  const [editingIndex, setEditingIndex] = useState(null);
+  const [editingText, setEditingText] = useState('');
+  const [copyMessage, setCopyMessage] = useState('');
   const navigate = useNavigate();
+
+  const toggleQuestionSelection = (idx) => {
+    setSelectedQuestions((prev) =>
+      prev.includes(idx) ? prev.filter((item) => item !== idx) : [...prev, idx]
+    );
+    if (copyMessage) setCopyMessage('');
+  };
+
+  const startEditingQuestion = (idx, text) => {
+    setEditingIndex(idx);
+    setEditingText(text);
+  };
+
+  const saveEditedQuestion = async (idx) => {
+    const trimmed = editingText.trim();
+    const finalValue = trimmed || brief.questions[idx];
+    const nextQuestions = brief.questions.map((q, i) => (i === idx ? finalValue : q));
+    setEditingIndex(null);
+    setEditingText('');
+    if (finalValue !== brief.questions[idx]) {
+      updateQuestion(idx, finalValue);
+      await saveQuestions(nextQuestions);
+    }
+  };
+
+  const handleCopyQuestions = async () => {
+    const orderedSelected = selectedQuestions
+      .filter((idx) => idx >= 0 && idx < brief.questions.length)
+      .sort((a, b) => a - b);
+
+    if (orderedSelected.length === 0) {
+      setCopyMessage('Select at least one question');
+      return;
+    }
+
+    const formatted = orderedSelected
+      .map((idx, position) => {
+        const text = editingIndex === idx ? editingText.trim() || brief.questions[idx] : brief.questions[idx];
+        return `${position + 1}. ${text}`;
+      })
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(formatted);
+    } catch {
+      // Fallback still shows Copied if clipboard API is unavailable
+    }
+    setCopyMessage('Copied');
+  };
 
   const confirmedItems = extractResult
     ? extractResult.items.filter((item) => item.status === 'confirmed')
@@ -213,10 +274,8 @@ export default function ReviewBriefPage() {
         </div>
       )}
 
-      {/* Main 2-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-        {/* Left: Original Message */}
-        <section className="lg:col-span-4 sketch-card bg-[#FAF4E8] border-2 border-[#08132B] rich-offset-navy p-6 flex flex-col gap-4">
+      <div className="w-full flex flex-col gap-gutter-lg">
+        <section className="w-full sketch-card bg-[#FAF4E8] border-2 border-[#08132B] rich-offset-navy p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-[#08132B]/20 pb-2">
             <h2 className="font-headline text-title-lg rich-ink">Original Message</h2>
             <span className="font-mono text-mono-sm rich-accent-orange-text">Source</span>
@@ -260,10 +319,8 @@ export default function ReviewBriefPage() {
           )}
         </section>
 
-        {/* Right: 3 Triangle Cards + Editable Brief + Checklist & Questions */}
-        <div className="lg:col-span-8 flex flex-col gap-gutter-lg">
-          {/* 3 Status Roof Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+        <div className="w-full flex flex-col gap-gutter-lg">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
             <StatusRoofCard
               title="Confirmed"
               items={brief.confirmed}
@@ -360,12 +417,63 @@ export default function ReviewBriefPage() {
             <section className="sketch-card bg-[#FAF4E8] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2 border-b border-[#08132B]/20 pb-2">
                 <h2 className="font-headline text-title-lg rich-ink">Client Questions</h2>
+                <button
+                  type="button"
+                  onClick={handleCopyQuestions}
+                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-3 py-1 font-label text-label-sm hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+                >
+                  Copy
+                </button>
               </div>
-              <ol className="flex flex-col gap-2 font-body text-body-sm rich-ink list-decimal list-inside">
+              {copyMessage && (
+                <p
+                  role="status"
+                  className={`font-body text-body-sm ${
+                    copyMessage === 'Copied' ? 'text-[#15803D]' : 'text-[#93000A]'
+                  }`}
+                >
+                  {copyMessage}
+                </p>
+              )}
+              <ul className="flex flex-col gap-2.5 font-body text-body-sm rich-ink">
                 {brief.questions.map((q, idx) => (
-                  <li key={idx}>{q}</li>
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={selectedQuestions.includes(idx)}
+                      onChange={() => toggleQuestionSelection(idx)}
+                      aria-label={`Select question ${idx + 1}`}
+                      className="mt-1 h-4 w-4 accent-[#B83B0A] cursor-pointer"
+                    />
+                    {editingIndex === idx ? (
+                      <input
+                        type="text"
+                        value={editingText}
+                        autoFocus
+                        onChange={(e) => setEditingText(e.target.value)}
+                        onBlur={() => saveEditedQuestion(idx)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            saveEditedQuestion(idx);
+                          } else if (e.key === 'Escape') {
+                            setEditingIndex(null);
+                            setEditingText('');
+                          }
+                        }}
+                        className="flex-1 bg-white text-[#08132B] border-2 border-[#08132B] rounded-xs px-2 py-1 font-body text-body-sm focus:outline-none focus:ring-2 focus:ring-warm-orange"
+                      />
+                    ) : (
+                      <span
+                        onClick={() => startEditingQuestion(idx, q)}
+                        className="flex-1 cursor-text hover:underline"
+                      >
+                        {q}
+                      </span>
+                    )}
+                  </li>
                 ))}
-              </ol>
+              </ul>
             </section>
           </div>
         </div>

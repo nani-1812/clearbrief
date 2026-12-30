@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import AppLayout from './components/AppLayout';
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import NewRequestPage from './pages/NewRequestPage';
 import ProjectsPage from './pages/ProjectsPage';
 import ReviewBriefPage from './pages/ReviewBriefPage';
@@ -35,6 +36,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route
               path="/new-request"
               element={

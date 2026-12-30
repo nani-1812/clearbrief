@@ -68,6 +68,13 @@ export default function ProjectsPage() {
           projectName: data.project.title,
           originalMessage: data.project.original_message || '',
           currentVersion: data.project.version ?? 1,
+          savedItems: (data.items ?? []).map((item) => ({
+            category: item.category,
+            text: item.text,
+            status: item.status,
+            quote: item.quote ?? '',
+            warning: item.warning ?? null,
+          })),
         },
       });
       return;

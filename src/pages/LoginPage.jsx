@@ -6,12 +6,13 @@ export default function LoginPage() {
   const [mode, setMode] = useState('login'); // 'login' | 'signup'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [errors, setErrors] = useState({});
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { login, signup } = useApp();
+  const { login, signup, resetPassword } = useApp();
   const navigate = useNavigate();
 
   const validate = () => {
@@ -25,7 +26,7 @@ export default function LoginPage() {
     } else if (!emailPattern.test(email.trim())) {
       nextErrors.email = 'Please enter a valid email address.';
     }
-    if (!password.trim()) {
+    if (mode !== 'forgot' && !password.trim()) {
       nextErrors.password = 'Please enter your password.';
     }
     return nextErrors;
@@ -50,7 +51,14 @@ export default function LoginPage() {
 
     try {
       const trimmedEmail = email.trim();
-      if (mode === 'login') {
+      if (mode === 'forgot') {
+        const { error } = await resetPassword(trimmedEmail);
+        if (error) {
+          setAuthError(error.message || 'Unable to send reset link. Please try again.');
+          return;
+        }
+        setAuthNotice('Check your email for the password reset link.');
+      } else if (mode === 'login') {
         const { data, error } = await login(trimmedEmail, password);
         if (error) {
           setAuthError(error.message || 'Unable to log in. Please check your credentials.');
@@ -146,12 +154,14 @@ export default function LoginPage() {
         >
           <div>
             <h2 className="font-headline text-headline-md text-white">
-              {mode === 'login' ? 'Log in' : 'Sign up'}
+              {mode === 'login' ? 'Log in' : mode === 'signup' ? 'Sign up' : 'Forgot password'}
             </h2>
             <p className="font-body text-body-sm rich-card-body mt-1">
               {mode === 'login'
                 ? 'Enter your team email and password to open your projects.'
-                : 'Create a team account to start turning messy requests into clear briefs.'}
+                : mode === 'signup'
+                  ? 'Create a team account to start turning messy requests into clear briefs.'
+                  : 'Enter your registered email address and we will send you a reset link.'}
             </p>
           </div>
 
@@ -220,27 +230,58 @@ export default function LoginPage() {
             )}
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="auth-password" className="font-label text-label-sm text-white">
-              Password
-            </label>
-            <input
-              id="auth-password"
-              type="password"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
-              }}
-              aria-invalid={Boolean(errors.password)}
-              className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
-            />
-            {errors.password && (
-              <p role="alert" className="font-body text-body-sm text-[#FFDAD6]">
-                {errors.password}
-              </p>
-            )}
-          </div>
+          {mode !== 'forgot' && (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="auth-password" className="font-label text-label-sm text-white">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+                  }}
+                  aria-invalid={Boolean(errors.password)}
+                  className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 pr-11 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#08132B] hover:text-[#B83B0A] p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-orange rounded-xs"
+                >
+                  <span className="material-symbols-outlined text-[20px]">
+                    {showPassword ? 'visibility_off' : 'visibility'}
+                  </span>
+                </button>
+              </div>
+              {errors.password && (
+                <p role="alert" className="font-body text-body-sm text-[#FFDAD6]">
+                  {errors.password}
+                </p>
+              )}
+              {mode === 'login' && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setMode('forgot');
+                      setErrors({});
+                      setAuthError('');
+                      setAuthNotice('');
+                    }}
+                    className="font-body text-body-sm text-[#D5E8EC] hover:text-white underline cursor-pointer disabled:opacity-70"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center gap-3 pt-2">
             <button
@@ -251,10 +292,14 @@ export default function LoginPage() {
               {isSubmitting
                 ? mode === 'login'
                   ? 'Logging in...'
-                  : 'Creating account...'
+                  : mode === 'signup'
+                    ? 'Creating account...'
+                    : 'Sending...'
                 : mode === 'login'
                   ? 'Log in'
-                  : 'Create account'}
+                  : mode === 'signup'
+                    ? 'Create account'
+                    : 'Send Reset Link'}
             </button>
             <button
               type="button"

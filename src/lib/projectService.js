@@ -165,6 +165,19 @@ export async function saveProject({
   return { data: savedProject, error: null };
 }
 
+export async function updateProjectQuestions(projectId, userId, questions) {
+  const { data, error } = await supabase
+    .from('projects')
+    .update({ questions })
+    .eq('id', projectId)
+    .eq('user_id', userId)
+    .select('id, questions')
+    .single();
+
+  if (error) return { data: null, error };
+  return { data, error: null };
+}
+
 export async function deleteProjectById(projectId, userId) {
   const { error } = await supabase
     .from('projects')

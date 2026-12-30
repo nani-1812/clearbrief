@@ -10,9 +10,10 @@ from extractor import (
     ExtractionConfigError,
     ExtractionError,
     ServiceBusyError,
+    compare_with_retry,
     extract_with_retry,
 )
-from schemas import ExtractRequest, ExtractResponse
+from schemas import CompareRequest, CompareResponse, ExtractRequest, ExtractResponse
 
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
@@ -55,6 +56,18 @@ def extract(request: ExtractRequest) -> ExtractResponse:
     """Extract structured brief items with Gemini, then verify quotes and negations."""
     try:
         return extract_with_retry(request.message)
+    except ServiceBusyError as exc:
+        raise HTTPException(status_code=503, detail=BUSY_USER_MESSAGE) from exc
+    except ExtractionConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ExtractionError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/compare", response_model=CompareResponse)
+def compare(request: CompareRequest) -> CompareResponse:
+    try:
+        return compare_with_retry(request.saved_items, request.new_message)
     except ServiceBusyError as exc:
         raise HTTPException(status_code=503, detail=BUSY_USER_MESSAGE) from exc
     except ExtractionConfigError as exc:
