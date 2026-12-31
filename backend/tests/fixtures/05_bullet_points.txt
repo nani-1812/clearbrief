@@ -1,0 +1,7 @@
+Project: Cedar Coffee Roasters Store
+- Deliverable: Online website
+- Pages: Home, Shop, Subscriptions, About, FAQ, Contact
+- Features: Product filter by roast, gift card option
+- Content: Existing bag photos and roaster bio ready
+- Deadline: Launch on August 1
+- Done when: Test order completes and confirmation email sends

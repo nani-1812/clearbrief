@@ -1,10 +1,12 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from brief_builder import BriefRequest, BriefResponse, build_brief
 from extractor import (
     BUSY_USER_MESSAGE,
     ExtractionConfigError,
@@ -12,6 +14,7 @@ from extractor import (
     ServiceBusyError,
     compare_with_retry,
     extract_with_retry,
+    require_gemini_api_key,
 )
 from schemas import CompareRequest, CompareResponse, ExtractRequest, ExtractResponse
 
@@ -33,9 +36,19 @@ def parse_allowed_origins(raw_origins: str) -> list[str]:
     return origins or DEFAULT_ORIGINS
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    require_gemini_api_key()
+    yield
+
+
 allowed_origins = parse_allowed_origins(os.getenv("FRONTEND_ORIGINS", ""))
 
-app = FastAPI(title="ClearBrief Extract & Validate API", version="0.2.0")
+app = FastAPI(
+    title="ClearBrief Extract & Validate API",
+    version="0.3.0",
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -53,7 +66,6 @@ def health_check() -> dict[str, str]:
 
 @app.post("/extract", response_model=ExtractResponse)
 def extract(request: ExtractRequest) -> ExtractResponse:
-    """Extract structured brief items with Gemini, then verify quotes and negations."""
     try:
         return extract_with_retry(request.message)
     except ServiceBusyError as exc:
@@ -74,3 +86,8 @@ def compare(request: CompareRequest) -> CompareResponse:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ExtractionError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/brief", response_model=BriefResponse)
+def create_brief(request: BriefRequest) -> BriefResponse:
+    return build_brief(request.items, request.project_name)

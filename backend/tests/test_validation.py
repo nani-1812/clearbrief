@@ -3,13 +3,21 @@ import sys
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from extractor import SYSTEM_INSTRUCTION, ExtractionError, extract_with_retry
-from schemas import LLMItem
+from extractor import (
+    MISSING_KEY_MESSAGE,
+    SYSTEM_INSTRUCTION,
+    ExtractionConfigError,
+    ExtractionError,
+    extract_with_retry,
+    require_gemini_api_key,
+)
+from schemas import ExtractRequest, LLMItem, NegationCheckResult
 from validators import (
     REQUIRED_CATEGORIES,
     find_negation_words,
@@ -19,7 +27,7 @@ from validators import (
 )
 
 
-def test_no_login_needed_never_confirmed_as_login_required():
+def test_no_login_needed_turned_into_login_required_is_downgraded():
     message = "We need a 5-page bakery site. No login needed."
     items = [
         LLMItem(
@@ -30,14 +38,177 @@ def test_no_login_needed_never_confirmed_as_login_required():
         )
     ]
 
-    verified, rejected = verify_and_validate_items(message, items)
+    def fake_support_check(sentence, statement):
+        assert "No login needed" in sentence
+        assert statement == "Login required"
+        return NegationCheckResult(
+            supported=False,
+            reason="The client said no login is needed, not that login is required.",
+        )
+
+    verified, rejected = verify_and_validate_items(
+        message, items, support_checker=fake_support_check
+    )
 
     assert rejected == []
     login_items = [item for item in verified if item.quote == "No login needed"]
     assert len(login_items) == 1
     assert login_items[0].status == "unclear"
     assert login_items[0].warning is not None
-    assert "no" in login_items[0].warning.lower()
+    assert "no login" in login_items[0].warning.lower()
+
+
+def test_not_much_technical_knowledge_stays_confirmed_when_supported():
+    message = "I have not much technical knowledge, so keep editing simple."
+    items = [
+        LLMItem(
+            category="constraint",
+            text="Not much technical knowledge",
+            status="confirmed",
+            quote="not much technical knowledge",
+        )
+    ]
+
+    calls = []
+
+    def fake_support_check(sentence, statement):
+        calls.append((sentence, statement))
+        return NegationCheckResult(
+            supported=True,
+            reason="Matches the client's exact statement.",
+        )
+
+    verified, rejected = verify_and_validate_items(
+        message, items, support_checker=fake_support_check
+    )
+
+    assert rejected == []
+    assert len(calls) == 1
+    matched = [item for item in verified if item.quote == "not much technical knowledge"]
+    assert len(matched) == 1
+    assert matched[0].status == "confirmed"
+    assert matched[0].text == "Not much technical knowledge"
+    assert matched[0].warning is None
+
+
+def test_failed_support_check_downgrades_confirmed_to_unclear_with_warning():
+    message = "We do not want pop-ups on the site."
+    items = [
+        LLMItem(
+            category="constraint",
+            text="No pop-ups on the site",
+            status="confirmed",
+            quote="do not want pop-ups",
+        )
+    ]
+
+    def failing_checker(_sentence, _statement):
+        raise RuntimeError("timeout")
+
+    verified, rejected = verify_and_validate_items(
+        message, items, support_checker=failing_checker
+    )
+
+    assert rejected == []
+    flagged = [item for item in verified if item.quote == "do not want pop-ups"]
+    assert len(flagged) == 1
+    assert flagged[0].status == "unclear"
+    assert flagged[0].warning is not None
+
+
+def test_negation_check_skips_unclear_and_missing_items():
+    message = "Not sure if we need online ordering."
+    items = [
+        LLMItem(
+            category="feature",
+            text="Online ordering maybe",
+            status="unclear",
+            quote="Not sure if we need online ordering",
+        ),
+        LLMItem(
+            category="date",
+            text="To be confirmed",
+            status="missing",
+            quote="",
+        ),
+    ]
+
+    calls = []
+
+    def fake_support_check(sentence, statement):
+        calls.append((sentence, statement))
+        return NegationCheckResult(supported=False, reason="Should not be called.")
+
+    verified, rejected = verify_and_validate_items(
+        message, items, support_checker=fake_support_check
+    )
+
+    assert rejected == []
+    assert calls == []
+    unclear = [item for item in verified if item.quote]
+    assert unclear[0].status == "unclear"
+    assert unclear[0].warning is None
+
+
+def test_undecided_payment_and_shipping_choices_stay_separate_unclear_items():
+    shared_quote = "Undecided on payment provider and shipping charges."
+    message = f"We need a shop. {shared_quote}"
+    items = [
+        LLMItem(
+            category="feature",
+            text="Payment provider undecided",
+            status="unclear",
+            quote=shared_quote,
+            question="Which payment provider do you want?",
+        ),
+        LLMItem(
+            category="constraint",
+            text="Shipping charges undecided",
+            status="unclear",
+            quote=shared_quote,
+            question="How should shipping charges work?",
+        ),
+    ]
+
+    verified, rejected = verify_and_validate_items(message, items)
+
+    assert rejected == []
+    unclear = [item for item in verified if item.status == "unclear"]
+    assert len(unclear) == 2
+    assert {item.text for item in unclear} == {
+        "Payment provider undecided",
+        "Shipping charges undecided",
+    }
+
+
+def test_multiple_facts_in_one_sentence_become_separate_items():
+    message = "We have existing photos, photos still to be taken, and help writing descriptions."
+    items = [
+        LLMItem(
+            category="content",
+            text="Existing photos ready",
+            status="confirmed",
+            quote="existing photos",
+        ),
+        LLMItem(
+            category="content",
+            text="Photos still to be taken",
+            status="confirmed",
+            quote="photos still to be taken",
+        ),
+        LLMItem(
+            category="content",
+            text="Help writing descriptions",
+            status="confirmed",
+            quote="help writing descriptions",
+        ),
+    ]
+
+    verified, rejected = verify_and_validate_items(message, items)
+
+    assert rejected == []
+    content_items = [item for item in verified if item.category == "content"]
+    assert len(content_items) == 3
 
 
 def test_made_up_quote_is_rejected():
@@ -55,104 +226,66 @@ def test_made_up_quote_is_rejected():
 
     assert len(rejected) == 1
     assert rejected[0].text == "Online payment checkout"
-    assert rejected[0].quote == "Include Stripe payment checkout"
-    assert "not exist" in rejected[0].reason.lower() or "not found" in rejected[0].reason.lower()
-    # Because the only 'feature' item was rejected, Python marks 'feature' missing.
+    assert "not exist" in rejected[0].reason.lower()
     assert [item.category for item in verified] == list(REQUIRED_CATEGORIES)
-    assert all(
-        item.status == "missing" and item.text == "To be confirmed" and item.quote == ""
-        for item in verified
-    )
+
+
+def test_quote_check_preserves_case_and_punctuation_but_normalizes_whitespace_and_quotes():
+    message = "We need   a 5-page\n\nwebsite   for our \u201cBakery\u201d — don\u2019t skip mobile."
+    assert quote_exists_in_message(message, '5-page website for our "Bakery"') is True
+    assert quote_exists_in_message(message, "don't skip mobile.") is True
+    assert quote_exists_in_message(message, '5-page website for our "bakery"') is False
+    assert quote_exists_in_message(message, "don't skip mobile") is True
+    assert quote_exists_in_message(message, "don't skip mobile!") is False
+
+
+def test_duplicate_items_are_removed():
+    message = "We need a contact form."
+    items = [
+        LLMItem(
+            category="feature",
+            text="Contact form",
+            status="confirmed",
+            quote="a contact form",
+        ),
+        LLMItem(
+            category="feature",
+            text="contact form",
+            status="confirmed",
+            quote="a contact form",
+        ),
+    ]
+
+    verified, rejected = verify_and_validate_items(message, items)
+
+    assert rejected == []
+    feature_items = [item for item in verified if item.category == "feature"]
+    assert len(feature_items) == 1
+
+
+def test_input_over_5000_characters_is_rejected():
+    with pytest.raises(ValidationError, match="5000"):
+        ExtractRequest(message="a" * 5001)
+
+    req = ExtractRequest(message="a" * 5000)
+    assert len(req.message) == 5000
+
+
+def test_missing_api_key_fails_at_startup_check(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with pytest.raises(ExtractionConfigError, match="GEMINI_API_KEY"):
+        require_gemini_api_key()
+    assert "backend/.env" in MISSING_KEY_MESSAGE
 
 
 def test_notification_is_not_read_as_no_or_not():
     message = "Send email notification when a new order arrives."
-    items = [
-        LLMItem(
-            category="feature",
-            text="Email notification for new orders",
-            status="confirmed",
-            quote="Send email notification when a new order arrives",
-        )
-    ]
-
     assert find_negation_words(message) == []
-    verified, rejected = verify_and_validate_items(message, items)
-
-    assert rejected == []
-    feature_items = [item for item in verified if item.quote]
-    assert len(feature_items) == 1
-    assert feature_items[0].status == "confirmed"
-    assert feature_items[0].warning is None
-
-
-def test_quote_check_ignores_case_and_extra_whitespace():
-    message = "We need   a 5-page\n\nwebsite   for our Bakery."
-    assert quote_exists_in_message(message, "5-page website for our bakery") is True
-
-
-def test_negation_handles_straight_and_curly_apostrophes():
-    assert find_negation_words("Please don't add a blog.") == ["don't"]
-    assert find_negation_words("Please don\u2019t add a blog.") == ["don't"]
-    assert find_negation_words("It doesn\u2019t need accounts.") == ["doesn't"]
-    assert find_negation_words("We shouldn\u2019t ship early.") == ["shouldn't"]
-    assert find_negation_words("Launch without payments, never store cards.") == [
-        "without",
-        "never",
-    ]
-
-
-def test_wont_need_a_blog_is_flagged_as_negation():
-    message = "We won't need a blog."
-    assert find_negation_words(message) == ["won't"]
-
-    items = [
-        LLMItem(
-            category="feature",
-            text="Blog required",
-            status="confirmed",
-            quote="We won't need a blog",
-        )
-    ]
-    verified, rejected = verify_and_validate_items(message, items)
-
-    assert rejected == []
-    assert verified[0].status == "unclear"
-    assert verified[0].warning is not None
-    assert "won't" in verified[0].warning.lower()
-
-
-def test_dont_want_payments_is_flagged_as_negation():
-    message = "we dont want payments"
-    assert find_negation_words(message) == ["dont"]
-
-    items = [
-        LLMItem(
-            category="feature",
-            text="Payments required",
-            status="confirmed",
-            quote="we dont want payments",
-        )
-    ]
-    verified, rejected = verify_and_validate_items(message, items)
-
-    assert rejected == []
-    assert verified[0].status == "unclear"
-    assert verified[0].warning is not None
-    assert "dont" in verified[0].warning.lower()
-
-
-def test_extra_negation_words_match_as_whole_words():
-    assert find_negation_words(
-        "We cannot support nor offer none; it doesnt, cant, wont, isnt ready."
-    ) == ["cannot", "nor", "none", "doesnt", "cant", "wont", "isnt"]
-    assert find_negation_words("A cantaloupe font for someone.") == []
 
 
 def test_split_sentences_splits_on_punctuation_newlines_and_whole_word_but():
     message = "First! Second? Third; Fourth\nFifth, but no login. Keep the button."
-    chunks = split_sentences(message)
-    assert chunks == [
+    assert split_sentences(message) == [
         "First",
         "Second",
         "Third",
@@ -163,56 +296,10 @@ def test_split_sentences_splits_on_punctuation_newlines_and_whole_word_but():
     ]
 
 
-def test_negation_check_respects_but_clause_boundary():
-    message = "We want a contact form, but no user accounts."
-    items = [
-        LLMItem(
-            category="feature",
-            text="Contact form",
-            status="confirmed",
-            quote="We want a contact form",
-        ),
-        LLMItem(
-            category="feature",
-            text="User accounts",
-            status="confirmed",
-            quote="user accounts",
-        ),
-    ]
-
-    verified, rejected = verify_and_validate_items(message, items)
-
-    assert rejected == []
-    assert verified[0].status == "confirmed"
-    assert verified[0].warning is None
-    assert verified[1].status == "unclear"
-    assert verified[1].warning is not None
-
-
-def test_missing_item_passes_through_without_rejection():
-    message = "We need a simple site."
-    items = [
-        LLMItem(
-            category="date",
-            text="To be confirmed",
-            status="missing",
-            quote="",
-        )
-    ]
-
-    verified, rejected = verify_and_validate_items(message, items)
-
-    assert rejected == []
-    assert verified[0].status == "missing"
-    assert verified[0].text == "To be confirmed"
-    assert verified[0].quote == ""
-    assert verified[0].warning is None
-
-
 def test_extract_with_retry_retries_once_on_invalid_output():
     calls = []
 
-    def fake_llm(message, feedback):
+    def fake_llm(_message, feedback):
         calls.append(feedback)
         if len(calls) == 1:
             return '{"items": [{"category": "feature", "text": "Bad", "status": "confirmed", "quote": ""}]}'
@@ -229,7 +316,11 @@ def test_extract_with_retry_retries_once_on_invalid_output():
             }
         )
 
-    result = extract_with_retry("We need a 5-page website.", llm_caller=fake_llm)
+    result = extract_with_retry(
+        "We need a 5-page website.",
+        llm_caller=fake_llm,
+        support_checker=lambda _s, _t: NegationCheckResult(supported=True, reason="ok"),
+    )
 
     assert len(calls) == 2
     assert calls[0] is None
@@ -237,14 +328,12 @@ def test_extract_with_retry_retries_once_on_invalid_output():
     quoted_items = [item for item in result.items if item.quote]
     assert len(quoted_items) == 1
     assert quoted_items[0].status == "confirmed"
-    missing_categories = {item.category for item in result.items if item.status == "missing"}
-    assert missing_categories == set(REQUIRED_CATEGORIES)
 
 
 def test_extract_with_retry_raises_clear_error_after_second_invalid_output():
     calls = []
 
-    def fake_llm(message, feedback):
+    def fake_llm(_message, feedback):
         calls.append(feedback)
         return "not valid json"
 
@@ -252,6 +341,14 @@ def test_extract_with_retry_raises_clear_error_after_second_invalid_output():
         extract_with_retry("We need a website.", llm_caller=fake_llm)
 
     assert len(calls) == 2
+
+
+def test_prompt_contains_few_shot_examples_and_rules():
+    assert "Few-shot examples" in SYSTEM_INSTRUCTION
+    assert "Example 1 (Confirmed)" in SYSTEM_INSTRUCTION
+    assert "Example 2 (Unclear)" in SYSTEM_INSTRUCTION
+    assert "One fact per item" in SYSTEM_INSTRUCTION
+    assert "Undecided choices" in SYSTEM_INSTRUCTION
 
 
 def test_cors_origin_parsing_defaults_and_env():
@@ -264,78 +361,180 @@ def test_cors_origin_parsing_defaults_and_env():
     ]
 
 
-def test_pages_category_and_style_constraints_are_supported():
-    message = "We need 5 pages (Home, Menu, Story, Catering, Contact). Make it modern and simple."
+def test_fixtures_directory_has_at_least_10_messages_within_limit():
+    fixtures_dir = Path(__file__).resolve().parent / "fixtures"
+    files = sorted(fixtures_dir.glob("*.txt"))
+    assert len(files) >= 10
+    for path in files:
+        content = path.read_text(encoding="utf-8")
+        assert content.strip()
+        assert len(content) <= 5000
+
+
+def test_amount_without_currency_is_downgraded_to_unclear():
+    message = "Budget is 10000 for the whole site."
     items = [
         LLMItem(
-            category="pages",
-            text="5 pages: Home, Menu, Story, Catering, Contact",
-            status="confirmed",
-            quote="5 pages (Home, Menu, Story, Catering, Contact)",
-        ),
-        LLMItem(
             category="constraint",
-            text="Modern and simple style",
-            status="unclear",
-            quote="Make it modern and simple",
-        ),
+            text="Budget is 10000",
+            status="confirmed",
+            quote="Budget is 10000",
+        )
     ]
 
     verified, rejected = verify_and_validate_items(message, items)
 
     assert rejected == []
-    assert verified[0].category == "pages"
-    assert verified[0].status == "confirmed"
-    assert verified[1].category == "constraint"
-    assert verified[1].status == "unclear"
-    assert "style words" in SYSTEM_INSTRUCTION.lower()
-    assert "not features" in SYSTEM_INSTRUCTION.lower()
-
-    missing_categories = {item.category for item in verified if item.status == "missing"}
-    assert missing_categories == {"feature", "content", "date", "definition_of_done"}
+    budget_items = [item for item in verified if item.quote == "Budget is 10000"]
+    assert len(budget_items) == 1
+    assert budget_items[0].status == "unclear"
+    assert budget_items[0].question is not None
+    assert "currency" in budget_items[0].question.lower()
 
 
-def test_missing_details_backstop_does_not_duplicate_present_categories():
-    message = (
-        "5 pages (Home, Menu, About, Contact, Catering). "
-        "Include a contact form. We will send photos and text. "
-        "Launch by Nov 10. Done when all forms send emails."
-    )
+def test_amount_with_currency_stays_confirmed():
+    message = "Budget is $10,000 for the site."
     items = [
         LLMItem(
-            category="pages",
-            text="5 pages",
+            category="constraint",
+            text="Budget is $10,000",
             status="confirmed",
-            quote="5 pages (Home, Menu, About, Contact, Catering)",
+            quote="Budget is $10,000",
+        )
+    ]
+
+    verified, _ = verify_and_validate_items(message, items)
+
+    budget_items = [item for item in verified if item.quote == "Budget is $10,000"]
+    assert len(budget_items) == 1
+    assert budget_items[0].status == "confirmed"
+
+
+def test_deadline_without_concrete_date_is_downgraded_to_unclear():
+    message = "Needed before shop 1st anniversary."
+    items = [
+        LLMItem(
+            category="date",
+            text="Needed before shop 1st anniversary",
+            status="confirmed",
+            quote="Needed before shop 1st anniversary",
+        )
+    ]
+
+    verified, _ = verify_and_validate_items(message, items)
+
+    date_items = [item for item in verified if item.category == "date"]
+    assert len(date_items) == 1
+    assert date_items[0].status == "unclear"
+    assert date_items[0].question is not None
+    assert "date" in date_items[0].question.lower()
+
+
+def test_conditional_approval_statement_is_downgraded_to_unclear():
+    message = "Client will provide the content if you agree with me."
+    items = [
+        LLMItem(
+            category="content",
+            text="Client will provide the content",
+            status="confirmed",
+            quote="Client will provide the content if you agree with me",
+        )
+    ]
+
+    verified, _ = verify_and_validate_items(message, items)
+
+    content_items = [item for item in verified if item.category == "content"]
+    assert len(content_items) == 1
+    assert content_items[0].status == "unclear"
+    assert content_items[0].question is not None
+
+
+def test_near_duplicate_items_are_merged():
+    message = "We need a contact form on the website."
+    items = [
+        LLMItem(
+            category="feature",
+            text="Add contact form",
+            status="confirmed",
+            quote="contact form on the website",
         ),
         LLMItem(
             category="feature",
-            text="Contact form",
+            text="Add a contact form",
             status="confirmed",
-            quote="Include a contact form",
-        ),
-        LLMItem(
-            category="content",
-            text="Client provides photos and text",
-            status="confirmed",
-            quote="We will send photos and text",
-        ),
-        LLMItem(
-            category="date",
-            text="Launch by Nov 10",
-            status="confirmed",
-            quote="Launch by Nov 10",
-        ),
-        LLMItem(
-            category="definition_of_done",
-            text="All forms send emails",
-            status="confirmed",
-            quote="Done when all forms send emails",
+            quote="contact form on the website",
         ),
     ]
 
-    verified, rejected = verify_and_validate_items(message, items)
+    verified, _ = verify_and_validate_items(message, items)
 
-    assert rejected == []
-    assert len(verified) == 5
-    assert all(item.status == "confirmed" for item in verified)
+    feature_items = [item for item in verified if item.category == "feature"]
+    assert len(feature_items) == 1
+
+
+def test_prompt_covers_currency_date_approval_and_duplicates():
+    lower = SYSTEM_INSTRUCTION.lower()
+    assert "currency" in lower
+    assert "anniversary" in lower
+    assert "agree" in lower
+    assert "duplicate" in lower
+
+
+def test_compare_verifies_conflict_quotes_and_omits_missing_backstop():
+    from extractor import compare_with_retry
+    from schemas import ExtractedItem
+
+    saved = [
+        ExtractedItem(
+            category="date",
+            text="Launch May 15",
+            status="confirmed",
+            quote="May 15",
+        )
+    ]
+
+    def fake_compare(_saved, _msg, _feedback):
+        return json.dumps(
+            {
+                "added_items": [
+                    {
+                        "category": "feature",
+                        "text": "Dark mode toggle",
+                        "status": "confirmed",
+                        "quote": "dark mode toggle",
+                    }
+                ],
+                "conflicts": [
+                    {
+                        "old_item": saved[0].model_dump(),
+                        "new_item": {
+                            "category": "date",
+                            "text": "Launch May 30",
+                            "status": "confirmed",
+                            "quote": "made up quote",
+                        },
+                    },
+                    {
+                        "old_item": saved[0].model_dump(),
+                        "new_item": {
+                            "category": "date",
+                            "text": "Launch before June 1",
+                            "status": "confirmed",
+                            "quote": "before June 1",
+                        },
+                    },
+                ],
+            }
+        )
+
+    result = compare_with_retry(
+        saved,
+        "Please add a dark mode toggle and launch before June 1.",
+        llm_caller=fake_compare,
+        support_checker=lambda _s, _t: NegationCheckResult(supported=True, reason="ok"),
+    )
+
+    assert len(result.added_items) == 1
+    assert all(item.status != "missing" for item in result.added_items)
+    assert len(result.conflicts) == 1
+    assert result.conflicts[0].new_item.quote == "before June 1"

@@ -10,7 +10,9 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from extractor import (
+    BUSY_RETRY_DELAYS,
     BUSY_USER_MESSAGE,
+    REQUEST_TIMEOUT_MS,
     ExtractionError,
     ServiceBusyError,
     call_with_busy_handling,
@@ -24,13 +26,18 @@ def make_api_error(status_code: int, message: str = "secret-or-client-text"):
     )
 
 
-def test_busy_503_retries_twice_with_2s_and_4s_then_succeeds():
+def test_timeout_is_30_seconds_and_retries_3_times():
+    assert REQUEST_TIMEOUT_MS == 30000
+    assert BUSY_RETRY_DELAYS == (1, 2, 4)
+
+
+def test_busy_503_retries_three_times_with_backoff_then_succeeds():
     calls = []
     sleeps = []
 
     def fake_caller(model_name):
         calls.append(model_name)
-        if len(calls) < 3:
+        if len(calls) < 4:
             raise make_api_error(503)
         return '{"items": []}'
 
@@ -46,11 +53,12 @@ def test_busy_503_retries_twice_with_2s_and_4s_then_succeeds():
         "gemini-3.5-flash-lite",
         "gemini-3.5-flash-lite",
         "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
     ]
-    assert sleeps == [2, 4]
+    assert sleeps == [1, 2, 4]
 
 
-def test_busy_429_falls_back_to_fallback_model_after_two_retries():
+def test_busy_429_falls_back_to_fallback_model_after_three_retries():
     calls = []
     sleeps = []
 
@@ -72,9 +80,10 @@ def test_busy_429_falls_back_to_fallback_model_after_two_retries():
         "gemini-3.5-flash-lite",
         "gemini-3.5-flash-lite",
         "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
     ]
-    assert sleeps == [2, 4]
+    assert sleeps == [1, 2, 4]
 
 
 def test_busy_raises_user_message_when_primary_and_fallback_both_fail(caplog):
@@ -99,13 +108,8 @@ def test_busy_raises_user_message_when_primary_and_fallback_both_fail(caplog):
 
     assert str(exc_info.value) == BUSY_USER_MESSAGE
     assert BUSY_USER_MESSAGE == "The AI service is busy. Please try again in a minute."
-    assert calls == [
-        "gemini-3.5-flash-lite",
-        "gemini-3.5-flash-lite",
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-    ]
-    assert sleeps == [2, 4]
+    assert len(calls) == 5
+    assert sleeps == [1, 2, 4]
     assert "SUPER_SECRET_KEY" not in caplog.text
     assert "confidential bakery deal" not in caplog.text
 

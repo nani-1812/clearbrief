@@ -27,7 +27,7 @@ export async function extractRequest(message) {
   const baseUrl = getApiBaseUrl();
   if (!baseUrl) {
     throw new Error(
-      'Backend API URL is not configured. Set VITE_API_BASE_URL in your environment before building for production.'
+      'We cannot connect right now. Please try again later or ask your team for help.'
     );
   }
 
@@ -42,12 +42,12 @@ export async function extractRequest(message) {
     });
   } catch {
     throw new Error(
-      `Could not reach the backend server at ${baseUrl}. Make sure the FastAPI server is running and try again.`
+      "We couldn't reach our helper server. Make sure it's running and try again."
     );
   }
 
   if (!response.ok) {
-    let errorMessage = `Extraction failed (HTTP ${response.status}).`;
+    let errorMessage = "We couldn't read that. Try pasting the message again.";
     try {
       const payload = await response.json();
       const formatted = formatErrorDetail(payload?.detail);
@@ -55,7 +55,7 @@ export async function extractRequest(message) {
         errorMessage = formatted;
       }
     } catch {
-      // Keep default HTTP status message if response is not JSON.
+      errorMessage = "We couldn't read that. Try pasting the message again.";
     }
     throw new Error(errorMessage);
   }
@@ -64,7 +64,7 @@ export async function extractRequest(message) {
   try {
     data = await response.json();
   } catch {
-    throw new Error('The backend returned an invalid JSON response.');
+    throw new Error('Something went wrong on our side. Please try again.');
   }
 
   if (
@@ -73,7 +73,7 @@ export async function extractRequest(message) {
     !Array.isArray(data.items) ||
     !Array.isArray(data.rejected)
   ) {
-    throw new Error('The backend response did not match the expected contract.');
+    throw new Error('Something went wrong while reading your message. Please try again.');
   }
 
   return data;
@@ -83,7 +83,7 @@ export async function compareRequest(savedItems, newMessage) {
   const baseUrl = getApiBaseUrl();
   if (!baseUrl) {
     throw new Error(
-      'Backend API URL is not configured. Set VITE_API_BASE_URL in your environment before building for production.'
+      'We cannot connect right now. Please try again later or ask your team for help.'
     );
   }
 
@@ -101,12 +101,12 @@ export async function compareRequest(savedItems, newMessage) {
     });
   } catch {
     throw new Error(
-      `Could not reach the backend server at ${baseUrl}. Make sure the FastAPI server is running and try again.`
+      "We couldn't reach our helper server. Make sure it's running and try again."
     );
   }
 
   if (!response.ok) {
-    let errorMessage = `Comparison failed (HTTP ${response.status}).`;
+    let errorMessage = "We couldn't check the new message. Try again in a moment.";
     try {
       const payload = await response.json();
       const formatted = formatErrorDetail(payload?.detail);
@@ -114,14 +114,19 @@ export async function compareRequest(savedItems, newMessage) {
         errorMessage = formatted;
       }
     } catch {
-      return Promise.reject(new Error(errorMessage));
+      throw new Error(errorMessage);
     }
     throw new Error(errorMessage);
   }
 
-  const data = await response.json();
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('Something went wrong on our side. Please try again.');
+  }
   if (!data || !Array.isArray(data.added_items) || !Array.isArray(data.conflicts)) {
-    throw new Error('The backend response did not match the expected contract.');
+    throw new Error('Something went wrong while checking the new message. Please try again.');
   }
 
   return data;

@@ -20,12 +20,12 @@ export default function ResetPasswordPage() {
     setSuccess('');
 
     if (!newPassword.trim()) {
-      setError('Please enter a new password.');
+      setError('Type a new password first.');
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError("Those two passwords don't match. Check and try again.");
       return;
     }
 
@@ -33,14 +33,14 @@ export default function ResetPasswordPage() {
     try {
       const { error: updateError } = await updatePassword(newPassword);
       if (updateError) {
-        setError(updateError.message || 'Unable to update password. Please try again.');
+        setError(updateError.message || "We couldn't save your new password. Try again.");
         return;
       }
-      setSuccess('Your password has been updated. You can now log in with your new password.');
+      setSuccess('All set! Your new password is saved. You can log in now.');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err) {
-      setError(err?.message || 'An unexpected error occurred.');
+      setError(err?.message || 'Something went wrong. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -50,12 +50,12 @@ export default function ResetPasswordPage() {
     <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-gutter-xl">
       <div className="lg:col-span-6 flex flex-col items-start gap-gutter-lg">
         <h1 className="font-display text-display-lg-mobile md:text-display-lg rich-ink">
-          Set a new
+          Pick a new
           <br />
-          <span className="italic rich-accent-orange-text">clear</span> password.
+          <span className="italic rich-accent-orange-text">password</span>.
         </h1>
         <p className="font-body text-body-lg rich-ink-muted max-w-md">
-          Enter and confirm your new password to regain access to your ClearBrief workspace.
+          Type your new password twice to get back into ClearBrief.
         </p>
       </div>
 
@@ -66,9 +66,9 @@ export default function ResetPasswordPage() {
           className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 w-full max-w-md flex flex-col gap-5"
         >
           <div>
-            <h2 className="font-headline text-headline-md text-white">Reset password</h2>
+            <h2 className="font-headline text-headline-md text-white">New password</h2>
             <p className="font-body text-body-sm rich-card-body mt-1">
-              Choose a new password for your account.
+              Choose a password you'll remember.
             </p>
           </div>
 
@@ -91,9 +91,18 @@ export default function ResetPasswordPage() {
           )}
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="new-password" className="font-label text-label-sm text-white">
-              New password
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="new-password" className="font-label text-label-sm text-white">
+                New password
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((prev) => !prev)}
+                className="font-body text-[12px] text-[#D5E8EC] hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-orange rounded-xs"
+              >
+                {showNewPassword ? 'Hide password' : 'Show password'}
+              </button>
+            </div>
             <div className="relative">
               <input
                 id="new-password"
@@ -103,25 +112,25 @@ export default function ResetPasswordPage() {
                   setNewPassword(e.target.value);
                   if (error) setError('');
                 }}
-                className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 pr-11 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
+                placeholder="Type your new password"
+                className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
               />
-              <button
-                type="button"
-                onClick={() => setShowNewPassword((prev) => !prev)}
-                aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#08132B] hover:text-[#B83B0A] p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-orange rounded-xs"
-              >
-                <span className="material-symbols-outlined text-[20px]">
-                  {showNewPassword ? 'visibility_off' : 'visibility'}
-                </span>
-              </button>
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="confirm-password" className="font-label text-label-sm text-white">
-              Confirm password
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="confirm-password" className="font-label text-label-sm text-white">
+                Type it again
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                className="font-body text-[12px] text-[#D5E8EC] hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-orange rounded-xs"
+              >
+                {showConfirmPassword ? 'Hide password' : 'Show password'}
+              </button>
+            </div>
             <div className="relative">
               <input
                 id="confirm-password"
@@ -131,18 +140,9 @@ export default function ResetPasswordPage() {
                   setConfirmPassword(e.target.value);
                   if (error) setError('');
                 }}
-                className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 pr-11 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
+                placeholder="Type the same password again"
+                className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
               />
-              <button
-                type="button"
-                onClick={() => setShowConfirmPassword((prev) => !prev)}
-                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#08132B] hover:text-[#B83B0A] p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-orange rounded-xs"
-              >
-                <span className="material-symbols-outlined text-[20px]">
-                  {showConfirmPassword ? 'visibility_off' : 'visibility'}
-                </span>
-              </button>
             </div>
           </div>
 
@@ -150,15 +150,15 @@ export default function ResetPasswordPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="sketch-btn rich-btn-orange flex-1 py-2.5 px-5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0"
+              className="sketch-btn rich-btn-orange flex-1 py-2.5 px-5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
             >
-              {isSubmitting ? 'Updating...' : 'Update password'}
+              {isSubmitting ? 'Saving...' : 'Save password'}
             </button>
             <Link
               to="/login"
-              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
             >
-              Back to Log in
+              Log in
             </Link>
           </div>
         </form>

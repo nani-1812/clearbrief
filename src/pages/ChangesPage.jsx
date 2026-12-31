@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { CompareLoadingState, useDelayedLoading } from '../components/LoadingStates';
 
 function ChangeStatusPill({ status }) {
   const config = {
-    pending: { label: 'Pending review', icon: '▲', textClass: 'text-[#B83B0A]' },
-    accepted: { label: 'Accepted', icon: '✓', textClass: 'text-[#15803D]' },
+    pending: { label: 'Needs a look', icon: '▲', textClass: 'text-[#B83B0A]' },
+    accepted: { label: 'Using new', icon: '✓', textClass: 'text-[#15803D]' },
     kept: { label: 'Kept old', icon: '↺', textClass: 'text-[#08132B]' },
-    asked: { label: 'Asked client', icon: '?', textClass: 'text-[#B83B0A]' },
-  }[status] || { label: 'Pending review', icon: '▲', textClass: 'text-[#B83B0A]' };
+    asked: { label: 'Ask later', icon: '?', textClass: 'text-[#B83B0A]' },
+  }[status] || { label: 'Needs a look', icon: '▲', textClass: 'text-[#B83B0A]' };
 
   return (
     <span className="inline-flex items-center gap-1.5 bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-3 py-1 rounded-xs font-label text-label-sm whitespace-nowrap">
@@ -27,7 +28,13 @@ function ChangeTypeBadge({ changeType }) {
     unchanged: 'bg-[#D5E8EC] text-[#08132B]',
   }[changeType] || 'bg-[#FAF4E8] text-[#08132B]';
 
-  const label = changeType.charAt(0).toUpperCase() + changeType.slice(1);
+  const labels = {
+    added: 'New',
+    removed: 'Removed',
+    modified: 'Changed',
+    unchanged: 'Same',
+  };
+  const label = labels[changeType] || 'Changed';
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded-xs border border-[#08132B] font-label text-label-sm whitespace-nowrap ${styles}`}>
       {label}
@@ -41,6 +48,8 @@ export default function ChangesPage() {
   const [projectTitle, setProjectTitle] = useState('');
   const [loading, setLoading] = useState(Boolean(user?.id && projectId));
   const [loadError, setLoadError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
+  const showCompareLoading = useDelayedLoading(loading, 300);
 
   useEffect(() => {
     let active = true;
@@ -61,7 +70,7 @@ export default function ChangesPage() {
     loadProjectChanges(projectId).then(({ project, error }) => {
       if (!active) return;
       if (error) {
-        setLoadError(error.message || 'Could not load project changes.');
+        setLoadError(error.message || "We couldn't load the changes. Try again.");
       } else {
         setProjectTitle(project?.title || '');
       }
@@ -71,7 +80,7 @@ export default function ChangesPage() {
     return () => {
       active = false;
     };
-  }, [projectId, user?.id, loadProjectChanges]);
+  }, [projectId, user?.id, retryCount, loadProjectChanges]);
 
   const subtitleProjectName = user?.id
     ? projectTitle || 'Selected Project'
@@ -83,10 +92,10 @@ export default function ChangesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-display-lg-mobile md:text-headline-lg rich-ink">
-            Scope <span className="italic rich-accent-orange-text">changes</span> detected.
+            What <span className="italic rich-accent-orange-text">changed</span>
           </h1>
           <p className="font-body text-body-md rich-ink-muted mt-1">
-            {subtitleProjectName} — Compare old brief values against the client&apos;s latest message.
+            {subtitleProjectName} — See what changed from your client&apos;s last message.
           </p>
         </div>
 
@@ -94,28 +103,37 @@ export default function ChangesPage() {
           to="/projects"
           className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer self-start sm:self-auto"
         >
-          Back to Projects
+          Back to My projects
         </Link>
       </div>
 
       {loadError && (
         <div
           role="alert"
-          className="sketch-card bg-[#FFDAD6] border-2 border-[#08132B] rich-offset-navy p-5"
+          className="sketch-card bg-[#FFDAD6] border-2 border-[#08132B] rich-offset-navy p-5 flex flex-wrap items-center justify-between gap-3"
         >
           <p className="font-body text-body-sm text-[#93000A]">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => setRetryCount((count) => count + 1)}
+            className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-4 py-1.5 font-label text-label-sm hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+          >
+            Try again
+          </button>
         </div>
       )}
 
       {/* Change Cards */}
       <div className="flex flex-col gap-6">
         {loading ? (
-          <div className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 text-center">
-            <p className="font-body text-body-lg text-white">Loading scope changes…</p>
-          </div>
+          showCompareLoading ? (
+            <CompareLoadingState minHeight={280} />
+          ) : (
+            <div className="min-h-[320px]" aria-hidden="true" />
+          )
         ) : changes.length === 0 ? (
           <div className="sketch-card rich-card-teal rich-offset-navy border-2 p-8 text-center">
-            <p className="font-body text-body-lg text-white">No scope changes detected yet.</p>
+            <p className="font-body text-body-lg text-white">Nothing changed yet. Paste a new message from your client to compare.</p>
           </div>
         ) : (
           changes.map((chg) => (
@@ -152,7 +170,7 @@ export default function ChangesPage() {
 
               {chg.quote && (
                 <p className="font-body text-body-md rich-card-body">
-                  Client quote: {chg.quote}
+                  Your client wrote: {chg.quote}
                 </p>
               )}
 
@@ -160,23 +178,23 @@ export default function ChangesPage() {
                 <button
                   type="button"
                   onClick={() => updateChangeStatus(chg.id, 'accepted')}
-                  className="sketch-btn rich-btn-orange px-5 py-2 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer"
+                  className="sketch-btn rich-btn-orange px-5 py-2 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                 >
-                  Accept
+                  Use new
                 </button>
                 <button
                   type="button"
                   onClick={() => updateChangeStatus(chg.id, 'kept')}
-                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                 >
                   Keep old
                 </button>
                 <button
                   type="button"
                   onClick={() => updateChangeStatus(chg.id, 'asked')}
-                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer"
+                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy px-5 py-2 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                 >
-                  Ask client
+                  Ask later
                 </button>
               </div>
             </section>

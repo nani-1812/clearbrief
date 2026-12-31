@@ -44,8 +44,8 @@ class LLMItem(BaseModel):
     )
     text: str = Field(
         description=(
-            "Concise statement of what the client said. Must be exactly "
-            "'To be confirmed' when status is 'missing'."
+            "One single concise fact or decision stated by the client. "
+            "Must be exactly 'To be confirmed' when status is 'missing'."
         )
     )
     status: Status = Field(
@@ -53,9 +53,16 @@ class LLMItem(BaseModel):
     )
     quote: str = Field(
         description=(
-            "Exact quote copied verbatim from the client message for confirmed "
+            "Exact quote copied word for word from the client message for confirmed "
             "and unclear items. Must be '' (empty string) when status is 'missing'."
         )
+    )
+    question: Optional[str] = Field(
+        default=None,
+        description=(
+            "For 'unclear' or 'missing' items, one short plain-language question for the client, "
+            "ordered most blocking first. Null or empty for 'confirmed' items."
+        ),
     )
 
     @model_validator(mode="after")
@@ -78,12 +85,22 @@ class LLMExtractResult(BaseModel):
     )
 
 
+class NegationCheckResult(BaseModel):
+    supported: bool = Field(
+        description="True if the quoted sentence genuinely supports the extracted statement without flipping its meaning."
+    )
+    reason: str = Field(
+        description="Short plain-language reason explaining whether the quote supports the statement."
+    )
+
+
 class ExtractedItem(BaseModel):
     category: Category
     text: str
     status: Status
     quote: str
     warning: Optional[str] = None
+    question: Optional[str] = None
 
     @model_validator(mode="after")
     def validate_status_rules(self) -> "ExtractedItem":

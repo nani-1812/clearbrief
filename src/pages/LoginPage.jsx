@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
 export default function LoginPage() {
-  const [mode, setMode] = useState('login'); // 'login' | 'signup'
+  const location = useLocation();
+  const initialMode = location.state?.mode === 'signup' ? 'signup' : 'login';
+  const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -15,19 +17,30 @@ export default function LoginPage() {
   const { login, signup, resetPassword } = useApp();
   const navigate = useNavigate();
 
+  const demoEmail = import.meta.env.VITE_DEMO_EMAIL?.trim() || '';
+  const demoPassword = import.meta.env.VITE_DEMO_PASSWORD || '';
+
+  useEffect(() => {
+    if (location.state?.mode === 'signup') {
+      setMode('signup');
+    } else if (location.state?.mode === 'login') {
+      setMode('login');
+    }
+  }, [location.state?.mode]);
+
   const validate = () => {
     const nextErrors = {};
     if (mode === 'signup' && !fullName.trim()) {
-      nextErrors.fullName = 'Please enter your full name.';
+      nextErrors.fullName = 'Tell us your name first.';
     }
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!email.trim()) {
-      nextErrors.email = 'Please enter your email address.';
+      nextErrors.email = 'Add your email to continue.';
     } else if (!emailPattern.test(email.trim())) {
-      nextErrors.email = 'Please enter a valid email address.';
+      nextErrors.email = "That doesn't look like an email. Check for typos.";
     }
     if (mode !== 'forgot' && !password.trim()) {
-      nextErrors.password = 'Please enter your password.';
+      nextErrors.password = 'Add your password to continue.';
     }
     return nextErrors;
   };
@@ -54,37 +67,71 @@ export default function LoginPage() {
       if (mode === 'forgot') {
         const { error } = await resetPassword(trimmedEmail);
         if (error) {
-          setAuthError(error.message || 'Unable to send reset link. Please try again.');
+          setAuthError(error.message || "We couldn't send the link. Check your email and try again.");
           return;
         }
-        setAuthNotice('Check your email for the password reset link.');
+        setAuthNotice('Check your email for a link to pick a new password.');
       } else if (mode === 'login') {
         const { data, error } = await login(trimmedEmail, password);
         if (error) {
-          setAuthError(error.message || 'Unable to log in. Please check your credentials.');
+          setAuthError(error.message || "We couldn't log you in. Check your email and password.");
           return;
         }
         if (data?.session) {
           navigate('/projects');
         } else {
-          setAuthError('No active session was returned. Please try again.');
+          setAuthError("We couldn't log you in right now. Try again.");
         }
       } else {
         const { data, error } = await signup(trimmedEmail, password, fullName.trim());
         if (error) {
-          setAuthError(error.message || 'Unable to create account. Please try again.');
+          setAuthError(error.message || "We couldn't make your account. Try again.");
           return;
         }
         if (data?.session) {
           navigate('/projects');
         } else {
           setAuthNotice(
-            'Account created. Please check your email to confirm your address before logging in.'
+            'Account made! Check your email and click the link to finish up.'
           );
         }
       }
     } catch (err) {
-      setAuthError(err?.message || 'An unexpected authentication error occurred.');
+      setAuthError(err?.message || 'Something went wrong. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    if (isSubmitting) return;
+    if (!demoEmail || !demoPassword) {
+      setAuthError('Demo account is not configured yet. Add VITE_DEMO_EMAIL and VITE_DEMO_PASSWORD to .env.');
+      setAuthNotice('');
+      return;
+    }
+
+    setMode('login');
+    setEmail(demoEmail);
+    setPassword(demoPassword);
+    setErrors({});
+    setAuthError('');
+    setAuthNotice('');
+    setIsSubmitting(true);
+
+    try {
+      const { data, error } = await login(demoEmail, demoPassword);
+      if (error) {
+        setAuthError(error.message || "We couldn't open the demo account right now. Try again.");
+        return;
+      }
+      if (data?.session) {
+        navigate('/projects');
+      } else {
+        setAuthError("We couldn't open the demo account right now. Try again.");
+      }
+    } catch (err) {
+      setAuthError(err?.message || 'Something went wrong. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -106,18 +153,24 @@ export default function LoginPage() {
             <>
               Welcome back to
               <br />
-              your <span className="italic rich-accent-orange-text">clear</span> workspace.
+              your <span className="italic rich-accent-orange-text">simple</span> space.
+            </>
+          ) : mode === 'forgot' ? (
+            <>
+              Reset your
+              <br />
+              <span className="italic rich-accent-orange-text">ClearBrief</span> password.
             </>
           ) : (
             <>
-              Create your
+              Make your
               <br />
-              <span className="italic rich-accent-orange-text">clear</span> workspace.
+              <span className="italic rich-accent-orange-text">ClearBrief</span> account.
             </>
           )}
         </h1>
         <p className="font-body text-body-lg rich-ink-muted max-w-md">
-          Sign in to review client requests, approve evidence-backed briefs, and track scope changes.
+          Log in to turn messy client messages into clear briefs and keep every project saved.
         </p>
 
         {/* Doodle Character */}
@@ -154,14 +207,14 @@ export default function LoginPage() {
         >
           <div>
             <h2 className="font-headline text-headline-md text-white">
-              {mode === 'login' ? 'Log in' : mode === 'signup' ? 'Sign up' : 'Forgot password'}
+              {mode === 'login' ? 'Log in' : mode === 'signup' ? 'Make account' : 'Reset password'}
             </h2>
             <p className="font-body text-body-sm rich-card-body mt-1">
               {mode === 'login'
-                ? 'Enter your team email and password to open your projects.'
+                ? 'Type your email and password to open your projects.'
                 : mode === 'signup'
-                  ? 'Create a team account to start turning messy requests into clear briefs.'
-                  : 'Enter your registered email address and we will send you a reset link.'}
+                  ? 'Make an account to save your projects and briefs.'
+                  : "Type your email and we'll send you a reset link."}
             </p>
           </div>
 
@@ -186,7 +239,7 @@ export default function LoginPage() {
           {mode === 'signup' && (
             <div className="flex flex-col gap-1.5">
               <label htmlFor="signup-name" className="font-label text-label-sm text-white">
-                Full name
+                Your name
               </label>
               <input
                 id="signup-name"
@@ -196,7 +249,7 @@ export default function LoginPage() {
                   setFullName(e.target.value);
                   if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: undefined }));
                 }}
-                placeholder="Maya Lin"
+                placeholder="e.g. Maya Lin"
                 aria-invalid={Boolean(errors.fullName)}
                 className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
               />
@@ -220,6 +273,7 @@ export default function LoginPage() {
                 setEmail(e.target.value);
                 if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
               }}
+              placeholder="you@example.com"
               aria-invalid={Boolean(errors.email)}
               className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
             />
@@ -232,9 +286,18 @@ export default function LoginPage() {
 
           {mode !== 'forgot' && (
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="auth-password" className="font-label text-label-sm text-white">
-                Password
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="auth-password" className="font-label text-label-sm text-white">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="font-body text-[12px] text-[#D5E8EC] hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-orange rounded-xs"
+                >
+                  {showPassword ? 'Hide password' : 'Show password'}
+                </button>
+              </div>
               <div className="relative">
                 <input
                   id="auth-password"
@@ -244,19 +307,10 @@ export default function LoginPage() {
                     setPassword(e.target.value);
                     if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
                   }}
+                  placeholder="Type your password"
                   aria-invalid={Boolean(errors.password)}
-                  className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 pr-11 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
+                  className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-3.5 py-2.5 font-body text-body-md focus:outline-none focus:ring-2 focus:ring-warm-orange"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#08132B] hover:text-[#B83B0A] p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-orange rounded-xs"
-                >
-                  <span className="material-symbols-outlined text-[20px]">
-                    {showPassword ? 'visibility_off' : 'visibility'}
-                  </span>
-                </button>
               </div>
               {errors.password && (
                 <p role="alert" className="font-body text-body-sm text-[#FFDAD6]">
@@ -287,29 +341,45 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="sketch-btn rich-btn-orange flex-1 py-2.5 px-5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0"
+              className="sketch-btn rich-btn-orange flex-1 py-2.5 px-5 border-2 font-label text-label-md transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
             >
               {isSubmitting
                 ? mode === 'login'
                   ? 'Logging in...'
                   : mode === 'signup'
-                    ? 'Creating account...'
-                    : 'Sending...'
+                    ? 'Making account...'
+                    : 'Sending link...'
                 : mode === 'login'
                   ? 'Log in'
                   : mode === 'signup'
-                    ? 'Create account'
-                    : 'Send Reset Link'}
+                    ? 'Make account'
+                    : 'Send link'}
             </button>
             <button
               type="button"
               disabled={isSubmitting}
               onClick={toggleMode}
-              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+              className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
             >
-              {mode === 'login' ? 'Sign up' : 'Back to Log in'}
+              {mode === 'login' ? 'Sign up' : 'Log in'}
             </button>
           </div>
+
+          {mode === 'login' && (
+            <div className="border-t border-white/25 pt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleDemoLogin}
+                className="sketch-btn w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rich-offset-navy py-2.5 px-5 font-label text-label-md hover:bg-[#EFE3CC] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+              >
+                Try demo account
+              </button>
+              <p className="font-body text-[12px] text-[#D5E8EC] text-center">
+                Demo account. Your changes may reset later.
+              </p>
+            </div>
+          )}
         </form>
       </div>
     </div>

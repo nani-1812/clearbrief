@@ -1,0 +1,1 @@
+We need a simple portfolio website with Home, Work, and Contact pages. No login needed and don't add a blog. I have not much technical knowledge, so please keep editing simple without any coding. Never store visitor personal data. Launch by June 10.

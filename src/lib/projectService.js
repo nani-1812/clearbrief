@@ -1,20 +1,37 @@
 import { supabase } from './supabaseClient';
+import { formatCategoryLabel } from './briefGenerator';
 
-function formatUpdatedAt(isoString) {
-  if (!isoString) return 'Updated just now';
-  const date = new Date(isoString);
+export function formatUpdatedAt(isoString) {
+  const date = isoString ? new Date(isoString) : new Date();
   if (Number.isNaN(date.getTime())) return 'Updated just now';
-  return `Updated ${date.toLocaleDateString('en-US', {
+  const datePart = date.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-  })}`;
+  });
+  const timePart = date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `Updated ${datePart}, ${timePart}`;
 }
 
-function getBadgeForStatus(status) {
-  if (status === 'changes') return { badgeLabel: 'Changes', icon: 'description', accent: 'orange' };
+export function computeProjectStatus({
+  hasExtraction = false,
+  unresolvedCount = 0,
+  hasUnreviewedUpdate = false,
+  intent = 'save',
+} = {}) {
+  if (!hasExtraction) return 'draft';
+  if (hasUnreviewedUpdate || unresolvedCount > 0) return 'changes';
+  if (intent === 'draft') return 'draft';
+  return 'approved';
+}
+
+export function getBadgeForStatus(status) {
+  if (status === 'changes') return { badgeLabel: 'Needs check', icon: 'description', accent: 'orange' };
   if (status === 'draft') return { badgeLabel: 'Draft', icon: 'edit_note', accent: 'navy' };
-  return { badgeLabel: 'Approved', icon: 'check_box', accent: 'navy' };
+  return { badgeLabel: 'Saved', icon: 'check_box', accent: 'navy' };
 }
 
 export function mapProjectRowToCard(row) {
@@ -189,10 +206,7 @@ export async function deleteProjectById(projectId, userId) {
 }
 
 function formatCategoryTitle(category) {
-  return String(category || 'requirement')
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+  return formatCategoryLabel(category || 'detail');
 }
 
 export function mapChangeRowToCard(row) {
