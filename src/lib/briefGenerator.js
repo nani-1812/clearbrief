@@ -71,6 +71,56 @@ export function isAnsweredItem(item) {
   return item?.status === 'answered';
 }
 
+export const DEFAULT_SUGGESTED_ANSWER = 'To be confirmed with the client.';
+
+function cleanOptionPhrase(raw) {
+  let text = String(raw || '').trim();
+  text = text.replace(/^[("'“‘]+|[)"'”’.,;!?]+$/g, '').trim();
+  text = text.replace(/^(?:just\s+|only\s+|maybe\s+|perhaps\s+)/i, '').trim();
+  text = text.replace(/^(?:a|an|the)\s+/i, '').trim();
+  text = text.replace(/\s+(?:yet|for now|maybe)$/i, '').trim();
+  if (!text || text.length > 50) return '';
+  if (/\b(?:not sure|unsure|don't know|dont know|tbd|undecided|to be confirmed)\b/i.test(text)) {
+    return '';
+  }
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function suggestAnswer(item) {
+  if (!item || item.status === 'missing') {
+    return DEFAULT_SUGGESTED_ANSWER;
+  }
+
+  const quote = String(item.quote || '').trim();
+  const text = String(item.text || '').trim();
+
+  if (quote) {
+    const decisionMatch = quote.match(
+      /\b(?:if|whether)\s+(?:we\s+|to\s+)?(?:need|want|should\s+(?:use|have|add|build)|use|have)\s+([^.;!?]+?)\s+or\s+([^.;!?]+)/i
+    );
+    if (decisionMatch) {
+      const option = cleanOptionPhrase(decisionMatch[1]);
+      if (option) return option;
+    }
+
+    const eitherMatch = quote.match(/\beither\s+([^,.;!?]+?)\s+or\s+([^,.;!?]+)/i);
+    if (eitherMatch) {
+      const option = cleanOptionPhrase(eitherMatch[1]);
+      if (option) return option;
+    }
+  }
+
+  if (text && text.toLowerCase() !== 'to be confirmed') {
+    const textChoiceMatch = text.match(/^([^,.;:!?]+?)\s+or\s+([^,.;:!?]+)$/i);
+    if (textChoiceMatch) {
+      const option = cleanOptionPhrase(textChoiceMatch[1]);
+      if (option) return option;
+    }
+  }
+
+  return DEFAULT_SUGGESTED_ANSWER;
+}
+
 export function formatCategoryLabel(category) {
   if (CATEGORY_LABELS[category]) return CATEGORY_LABELS[category];
   const text = String(category || 'detail').replace(/_/g, ' ');

@@ -12,6 +12,7 @@ import {
   formatItemDisplayText,
   isAnsweredItem,
   isConfirmedFact,
+  suggestAnswer,
 } from '../lib/briefGenerator';
 import { computeProjectStatus, getBadgeForStatus } from '../lib/projectService';
 
@@ -97,11 +98,10 @@ function AutoResizeTextarea({ value, onChange, className, rows = 1, ...props }) 
 function SampleContentBadge({ dark = false }) {
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-xs border font-mono text-[11px] uppercase tracking-wide whitespace-nowrap ${
-        dark
-          ? 'bg-[#FAF4E8] text-[#08132B] border-[#08132B]'
-          : 'bg-[#F9D8C9] text-[#5A1B00] border-[#08132B]'
-      }`}
+      className={`inline-flex items-center px-2 py-0.5 rounded-xs border font-mono text-[11px] uppercase tracking-wide whitespace-nowrap ${dark
+        ? 'bg-[#FAF4E8] text-[#08132B] border-[#08132B]'
+        : 'bg-[#F9D8C9] text-[#5A1B00] border-[#08132B]'
+        }`}
     >
       Example text
     </span>
@@ -180,6 +180,64 @@ function StatusRoofCard({
   const count = hasStructured ? structuredItems.length : fallbackItems.length;
   const canResolveCard = title === 'Unclear' || title === 'Missing';
   const showAnsweredSection = title === 'Confirmed' && answeredList.length > 0;
+  const [resolvingKey, setResolvingKey] = useState(null);
+  const [resolvingDraft, setResolvingDraft] = useState('');
+  const [resolvingError, setResolvingError] = useState('');
+  const [editingAnswerKey, setEditingAnswerKey] = useState(null);
+  const [editingAnswerDraft, setEditingAnswerDraft] = useState('');
+  const [editingAnswerError, setEditingAnswerError] = useState('');
+
+  const startResolving = (entryKey, item) => {
+    setResolvingKey(entryKey);
+    setResolvingDraft(suggestAnswer(item));
+    setResolvingError('');
+  };
+
+  const cancelResolving = () => {
+    setResolvingKey(null);
+    setResolvingDraft('');
+    setResolvingError('');
+  };
+
+  const saveResolving = (entryKey) => {
+    const trimmed = resolvingDraft.trim();
+    if (!trimmed) {
+      setResolvingError('Please type an answer.');
+      return;
+    }
+    setResolvingKey(null);
+    setResolvingDraft('');
+    setResolvingError('');
+    if (onResolveItem) {
+      onResolveItem(entryKey, trimmed);
+    }
+  };
+
+  const startEditingAnswer = (entryKey, currentValue) => {
+    setEditingAnswerKey(entryKey);
+    setEditingAnswerDraft(currentValue);
+    setEditingAnswerError('');
+  };
+
+  const saveEditingAnswer = (entryKey) => {
+    const trimmed = editingAnswerDraft.trim();
+    if (!trimmed) {
+      setEditingAnswerError('Please type an answer.');
+      return;
+    }
+    setEditingAnswerKey(null);
+    setEditingAnswerDraft('');
+    setEditingAnswerError('');
+    if (onUpdateAnswer) {
+      onUpdateAnswer(entryKey, trimmed);
+    }
+  };
+
+  const cancelEditingAnswer = () => {
+    setEditingAnswerKey(null);
+    setEditingAnswerDraft('');
+    setEditingAnswerError('');
+  };
 
   return (
     <div
@@ -199,9 +257,8 @@ function StatusRoofCard({
         boxShadow: `4px 4px 0px ${shadowColor}`,
         '--col-shadow-color': shadowColor,
       }}
-      className={`review-column-card relative sketch-card rich-card-teal border-2 overflow-hidden flex flex-col min-w-0 min-h-[260px] print-avoid-break print:transform-none ${
-        isActive ? 'is-active' : isShrunk ? 'is-shrunk' : ''
-      }`}
+      className={`review-column-card relative sketch-card rich-card-teal border-2 overflow-hidden flex flex-col min-w-0 min-h-[260px] print-avoid-break print:transform-none ${isActive ? 'is-active' : isShrunk ? 'is-shrunk' : ''
+        }`}
     >
       <div className={`${headerBgClass} border-b-2 border-[#08132B] px-4 py-2.5`}>
         <h3 className="font-headline text-title-md text-[#08132B]">
@@ -256,12 +313,12 @@ function StatusRoofCard({
                             <p className="text-white font-bold leading-snug break-words min-w-0">
                               {idx + 1}. {formatCategoryLabel(item.category)}
                             </p>
-                            {canResolveCard && onResolveItem && (
+                            {canResolveCard && onResolveItem && resolvingKey !== originalIndex && (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onResolveItem(originalIndex);
+                                  startResolving(originalIndex, item);
                                 }}
                                 className="print:hidden shrink-0 bg-[#FAF4E8] text-[#08132B] border border-[#08132B] rounded-xs px-2 py-0.5 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                               >
@@ -269,6 +326,58 @@ function StatusRoofCard({
                               </button>
                             )}
                           </div>
+                          {canResolveCard && resolvingKey === originalIndex && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="print:hidden mt-1.5 flex flex-col gap-2"
+                            >
+                              <p className="font-body text-[12px] text-[#D5E8EC]">
+                                Suggested answer. Edit it or replace it.
+                              </p>
+                              <AutoResizeTextarea
+                                rows={1}
+                                autoFocus
+                                value={resolvingDraft}
+                                aria-label={`Type your answer for ${formatCategoryLabel(item.category)}`}
+                                placeholder="Type your answer"
+                                onChange={(e) => {
+                                  setResolvingDraft(e.target.value);
+                                  if (resolvingError) setResolvingError('');
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    saveResolving(originalIndex);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelResolving();
+                                  }
+                                }}
+                                className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-2.5 py-1.5 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-[#B83B0A]"
+                              />
+                              {resolvingError && (
+                                <p role="alert" className="font-body text-[12px] text-[#FFDAD6]">
+                                  {resolvingError}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => saveResolving(originalIndex)}
+                                  className="sketch-btn rich-btn-orange border-2 px-3 py-1 font-label text-[11px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                                >
+                                  Save answer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={cancelResolving}
+                                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-3 py-1 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           {hasQuote && (
                             <p className="hidden print:block font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
                               Client wrote: &ldquo;{item.quote}&rdquo;
@@ -291,12 +400,12 @@ function StatusRoofCard({
                                 </span>
                               )}
                             </div>
-                            {canResolveCard && onResolveItem && (
+                            {canResolveCard && onResolveItem && resolvingKey !== originalIndex && (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onResolveItem(originalIndex);
+                                  startResolving(originalIndex, item);
                                 }}
                                 className="print:hidden shrink-0 bg-[#FAF4E8] text-[#08132B] border border-[#08132B] rounded-xs px-2 py-0.5 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                               >
@@ -319,6 +428,58 @@ function StatusRoofCard({
                           <p className="text-white leading-snug break-words">
                             {formatItemDisplayText(item)}
                           </p>
+                          {canResolveCard && resolvingKey === originalIndex && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="print:hidden mt-1.5 flex flex-col gap-2"
+                            >
+                              <p className="font-body text-[12px] text-[#D5E8EC]">
+                                Suggested answer. Edit it or replace it.
+                              </p>
+                              <AutoResizeTextarea
+                                rows={1}
+                                autoFocus
+                                value={resolvingDraft}
+                                aria-label={`Type your answer for ${formatItemDisplayText(item)}`}
+                                placeholder="Type your answer"
+                                onChange={(e) => {
+                                  setResolvingDraft(e.target.value);
+                                  if (resolvingError) setResolvingError('');
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    saveResolving(originalIndex);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelResolving();
+                                  }
+                                }}
+                                className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-2.5 py-1.5 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-[#B83B0A]"
+                              />
+                              {resolvingError && (
+                                <p role="alert" className="font-body text-[12px] text-[#FFDAD6]">
+                                  {resolvingError}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => saveResolving(originalIndex)}
+                                  className="sketch-btn rich-btn-orange border-2 px-3 py-1 font-label text-[11px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                                >
+                                  Save answer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={cancelResolving}
+                                  className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-3 py-1 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           {hasQuote && (
                             <p className="hidden print:block font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
                               Client wrote: &ldquo;{item.quote}&rdquo;
@@ -371,12 +532,12 @@ function StatusRoofCard({
                       <p className="text-white leading-snug break-words min-w-0">
                         {idx + 1}. {item.text}
                       </p>
-                      {canResolveCard && onResolveItem && (
+                      {canResolveCard && onResolveItem && resolvingKey !== itemKey && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onResolveItem(itemKey);
+                            startResolving(itemKey, item);
                           }}
                           className="print:hidden shrink-0 bg-[#FAF4E8] text-[#08132B] border border-[#08132B] rounded-xs px-2 py-0.5 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                         >
@@ -396,6 +557,58 @@ function StatusRoofCard({
                         </button>
                       )}
                     </div>
+                    {canResolveCard && resolvingKey === itemKey && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="print:hidden mt-1.5 flex flex-col gap-2"
+                      >
+                        <p className="font-body text-[12px] text-[#D5E8EC]">
+                          Suggested answer. Edit it or replace it.
+                        </p>
+                        <AutoResizeTextarea
+                          rows={1}
+                          autoFocus
+                          value={resolvingDraft}
+                          aria-label={`Type your answer for ${item.text}`}
+                          placeholder="Type your answer"
+                          onChange={(e) => {
+                            setResolvingDraft(e.target.value);
+                            if (resolvingError) setResolvingError('');
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              saveResolving(itemKey);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              cancelResolving();
+                            }
+                          }}
+                          className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-2.5 py-1.5 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-[#B83B0A]"
+                        />
+                        {resolvingError && (
+                          <p role="alert" className="font-body text-[12px] text-[#FFDAD6]">
+                            {resolvingError}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => saveResolving(itemKey)}
+                            className="sketch-btn rich-btn-orange border-2 px-3 py-1 font-label text-[11px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                          >
+                            Save answer
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelResolving}
+                            className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-3 py-1 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {hasQuote && (
                       <p className="hidden print:block font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
                         Client wrote: &ldquo;{item.quote}&rdquo;
@@ -407,62 +620,121 @@ function StatusRoofCard({
             </ol>
           )}
           {showAnsweredSection && (
-            <div className="flex flex-col gap-2.5 pt-2 mt-1 border-t border-white/25">
+            <ol
+              start={count + 1}
+              className={`flex flex-col gap-2.5 font-body text-body-sm rich-card-body ${
+                count > 0 ? 'mt-2.5 pt-2 border-t border-white/20' : ''
+              }`}
+            >
               {answeredList.map((entry, idx) => {
                 const item = entry.item ?? entry;
                 const entryKey = entry.index ?? entry.sampleKey ?? `ans-${idx}`;
                 const answerValue = item.answer ?? item.text ?? '';
-                const categoryLabel = item.category ? formatCategoryLabel(item.category) : null;
+                const backup = resolvedKeys && resolvedKeys[entryKey];
+                const questionTitle =
+                  item.originalTitle ||
+                  backup?.originalTitle ||
+                  (typeof item.question === 'string' && item.question.trim() ? item.question.trim() : '') ||
+                  (item.category ? formatCategoryLabel(item.category) : 'Resolved item');
+                const isEditingAnswer = editingAnswerKey === entryKey;
                 return (
-                  <div
+                  <li
                     key={`answered-${entryKey}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="bg-[#FAF4E8] text-[#08132B] border-2 border-dashed border-[#08132B] rounded-xs p-3 flex flex-col gap-1.5"
+                    className="border-t border-white/20 first:border-t-0 pt-2 first:pt-0 flex flex-col gap-1"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-xs border border-[#B83B0A] bg-[#FAF4E8] font-mono text-[10px] font-bold text-[#B83B0A]">
-                        Answered by you
-                      </span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
+                        <span className="font-body text-body-sm text-white leading-snug break-words">
+                          {count + idx + 1}. {questionTitle}
+                        </span>
+                        <span className="inline-flex items-center bg-[#B83B0A] text-[#FAF4E8] font-body text-[11px] font-medium leading-none px-1.5 py-0.5 rounded-xs whitespace-nowrap shrink-0">
+                          Answered by you
+                        </span>
+                      </div>
                       {onUndoItem && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (isEditingAnswer) cancelEditingAnswer();
                             onUndoItem(entryKey);
                           }}
-                          className="print:hidden shrink-0 bg-white text-[#08132B] border border-[#08132B] rounded-xs px-2 py-0.5 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                          className="print:hidden shrink-0 bg-[#FAF4E8] text-[#08132B] border border-[#08132B] rounded-xs px-2 py-0.5 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                         >
                           Undo
                         </button>
                       )}
                     </div>
-                    {categoryLabel && (
-                      <span className="font-mono text-[11px] text-[#384668]">
-                        {categoryLabel}
-                      </span>
+
+                    {isEditingAnswer ? (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="print:hidden flex flex-col gap-2"
+                      >
+                        <AutoResizeTextarea
+                          rows={1}
+                          autoFocus
+                          value={editingAnswerDraft}
+                          aria-label={`Edit your answer for ${questionTitle}`}
+                          placeholder="Type your answer"
+                          onChange={(e) => {
+                            setEditingAnswerDraft(e.target.value);
+                            if (editingAnswerError) setEditingAnswerError('');
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              saveEditingAnswer(entryKey);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              cancelEditingAnswer();
+                            }
+                          }}
+                          className="w-full bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] rounded-xs px-2.5 py-1.5 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-[#B83B0A]"
+                        />
+                        {editingAnswerError && (
+                          <p role="alert" className="font-body text-[12px] text-[#FFDAD6]">
+                            {editingAnswerError}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => saveEditingAnswer(entryKey)}
+                            className="sketch-btn rich-btn-orange border-2 px-3 py-1 font-label text-[11px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                          >
+                            Save answer
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelEditingAnswer}
+                            className="sketch-btn bg-[#FAF4E8] text-[#08132B] border-2 border-[#08132B] px-3 py-1 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEditingAnswer(entryKey, answerValue);
+                        }}
+                        title="Click to edit your answer"
+                        className="w-full text-left font-body text-body-sm text-white leading-snug break-words cursor-text hover:underline rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A] print:hidden"
+                      >
+                        {answerValue}
+                      </button>
                     )}
-                    <label className="font-label text-[11px] font-bold text-[#08132B]">
-                      Your answer
-                    </label>
-                    <AutoResizeTextarea
-                      rows={1}
-                      value={answerValue}
-                      aria-label={`Your answer for ${categoryLabel || 'item'}`}
-                      onChange={(e) => {
-                        if (onUpdateAnswer) {
-                          onUpdateAnswer(entryKey, e.target.value);
-                        }
-                      }}
-                      placeholder="Clear this text to move it back to Missing"
-                      className="w-full bg-white text-[#08132B] border border-[#08132B] rounded-xs px-2 py-1 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-[#B83B0A] print:hidden"
-                    />
-                    <p className="hidden print:block font-body text-body-sm text-[#08132B] break-words">
+
+                    <p className="hidden print:block font-body text-body-sm text-white leading-snug break-words">
                       {answerValue}
                     </p>
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ol>
           )}
         </div>
       </div>
@@ -970,8 +1242,8 @@ export default function ReviewBriefPage() {
     : null;
   const unclearItems = indexedItems
     ? indexedItems.filter(
-        ({ item }) => !isConfirmedFact(item) && !isAnsweredItem(item) && item.status !== 'missing'
-      )
+      ({ item }) => !isConfirmedFact(item) && !isAnsweredItem(item) && item.status !== 'missing'
+    )
     : null;
   const missingItems = indexedItems
     ? indexedItems.filter(({ item }) => item.status === 'missing')
@@ -988,18 +1260,14 @@ export default function ReviewBriefPage() {
     (item, idx) => ({ ...item, sampleKey: `Missing-${idx}` })
   );
 
-  const sampleConfirmedList = [
-    ...baseSampleConfirmed,
-    ...baseSampleUnclear.filter((item) => sampleResolvedMap[item.sampleKey]),
-  ];
-  const sampleAnsweredList = baseSampleMissing
-    .filter((item) => sampleResolvedMap[item.sampleKey])
+  const sampleConfirmedList = [...baseSampleConfirmed];
+  const sampleAnsweredList = [...baseSampleUnclear, ...baseSampleMissing]
+    .filter((item) => typeof sampleResolvedMap[item.sampleKey] === 'string' && sampleResolvedMap[item.sampleKey].trim())
     .map((item) => ({
       ...item,
       status: 'answered',
-      answer: typeof sampleResolvedMap[item.sampleKey] === 'string'
-        ? sampleResolvedMap[item.sampleKey]
-        : 'Answered by you',
+      originalTitle: item.text,
+      answer: sampleResolvedMap[item.sampleKey].trim(),
       quote: '',
     }));
   const sampleUnclearList = baseSampleUnclear.filter((item) => !sampleResolvedMap[item.sampleKey]);
@@ -1022,10 +1290,17 @@ export default function ReviewBriefPage() {
   });
   const liveBadge = getBadgeForStatus(liveStatus);
 
-  const handleResolveItem = (keyOrIndex) => {
+  const handleResolveItem = (keyOrIndex, answerText) => {
+    const trimmed = String(answerText || '').trim();
+    if (!trimmed) return;
+
     if (extractResult) {
       const target = extractResult.items[keyOrIndex];
       if (!target) return;
+      const originalTitle =
+        target.status === 'missing'
+          ? formatCategoryLabel(target.category)
+          : formatItemDisplayText(target);
       setResolvedBackups((prev) => ({
         ...prev,
         [keyOrIndex]: {
@@ -1033,75 +1308,52 @@ export default function ReviewBriefPage() {
           text: target.text,
           answer: target.answer ?? null,
           warning: target.warning ?? null,
+          question: target.question ?? null,
+          originalTitle,
         },
       }));
-      const shouldBeAnswered =
-        target.status === 'missing' || !String(target.quote || '').trim();
-      const nextItems = extractResult.items.map((item, idx) => {
-        if (idx !== keyOrIndex) return item;
-        if (shouldBeAnswered) {
-          const answerText =
-            item.status === 'missing' ? 'Confirmed by you' : (item.answer || item.text || 'Confirmed by you');
-          return {
-            ...item,
-            status: 'answered',
-            answer: answerText,
-            text: answerText,
-            quote: '',
-            warning: null,
-          };
-        }
-        return {
-          ...item,
-          status: 'confirmed',
-          warning: null,
-        };
-      });
+      const nextItems = extractResult.items.map((item, idx) =>
+        idx === keyOrIndex
+          ? {
+              ...item,
+              status: 'answered',
+              answer: trimmed,
+              text: trimmed,
+              quote: '',
+              warning: null,
+              question: originalTitle,
+            }
+          : item
+      );
       updateExtractItems(nextItems);
       return;
     }
 
-    const defaultVal = String(keyOrIndex).startsWith('Missing-') ? 'Confirmed by you' : true;
-    setSampleResolvedMap((prev) => ({ ...prev, [keyOrIndex]: defaultVal }));
+    setSampleResolvedMap((prev) => ({ ...prev, [keyOrIndex]: trimmed }));
   };
 
   const handleUpdateAnswer = (keyOrIndex, nextValue) => {
+    const trimmed = String(nextValue || '').trim();
+    if (!trimmed) return;
+
     if (extractResult) {
-      const trimmed = nextValue.trim();
-      const nextItems = extractResult.items.map((item, idx) => {
-        if (idx !== keyOrIndex) return item;
-        if (!trimmed) {
-          return {
-            ...item,
-            status: 'missing',
-            text: 'To be confirmed',
-            answer: null,
-            quote: '',
-            warning: null,
-          };
-        }
-        return {
-          ...item,
-          status: 'answered',
-          answer: nextValue,
-          text: nextValue,
-          quote: '',
-          warning: null,
-        };
-      });
+      const nextItems = extractResult.items.map((item, idx) =>
+        idx === keyOrIndex
+          ? {
+              ...item,
+              status: 'answered',
+              answer: trimmed,
+              text: trimmed,
+              quote: '',
+              warning: null,
+            }
+          : item
+      );
       updateExtractItems(nextItems);
       return;
     }
 
-    if (!nextValue.trim()) {
-      setSampleResolvedMap((prev) => {
-        const next = { ...prev };
-        delete next[keyOrIndex];
-        return next;
-      });
-      return;
-    }
-    setSampleResolvedMap((prev) => ({ ...prev, [keyOrIndex]: nextValue }));
+    setSampleResolvedMap((prev) => ({ ...prev, [keyOrIndex]: trimmed }));
   };
 
   const handleUndoItem = (keyOrIndex) => {
@@ -1116,6 +1368,7 @@ export default function ReviewBriefPage() {
             text: backup.text,
             answer: backup.answer ?? null,
             warning: backup.warning,
+            question: backup.question ?? null,
           };
         }
         if (item.status === 'answered') {
@@ -1234,11 +1487,10 @@ export default function ReviewBriefPage() {
               Check your <span className="italic rich-accent-orange-text">brief</span>
             </h1>
             <span
-              className={`inline-flex items-center gap-1 border border-[#08132B] px-2.5 py-0.5 rounded-xs font-label text-label-sm whitespace-nowrap ${
-                liveStatus === 'changes'
-                  ? 'bg-[#B83B0A] text-white'
-                  : 'bg-[#FAF4E8] text-[#08132B]'
-              }`}
+              className={`inline-flex items-center gap-1 border border-[#08132B] px-2.5 py-0.5 rounded-xs font-label text-label-sm whitespace-nowrap ${liveStatus === 'changes'
+                ? 'bg-[#B83B0A] text-white'
+                : 'bg-[#FAF4E8] text-[#08132B]'
+                }`}
             >
               {liveBadge.badgeLabel}
             </span>
@@ -1478,14 +1730,12 @@ export default function ReviewBriefPage() {
                         onChange={(e) => updateChecklistItemText(item.id, e.target.value)}
                         aria-label={`Edit to-do item ${item.id}`}
                         placeholder="Write a to-do step..."
-                        className={`w-full bg-white text-[#08132B] border border-[#08132B] rounded-xs px-2.5 py-1.5 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-warm-orange print:hidden ${
-                          item.done ? 'line-through opacity-70' : ''
-                        }`}
+                        className={`w-full bg-white text-[#08132B] border border-[#08132B] rounded-xs px-2.5 py-1.5 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-warm-orange print:hidden ${item.done ? 'line-through opacity-70' : ''
+                          }`}
                       />
                       <span
-                        className={`hidden print:block w-full font-body text-body-sm leading-snug text-[#08132B] pt-1 ${
-                          item.done ? 'line-through opacity-70' : ''
-                        }`}
+                        className={`hidden print:block w-full font-body text-body-sm leading-snug text-[#08132B] pt-1 ${item.done ? 'line-through opacity-70' : ''
+                          }`}
                       >
                         {item.text}
                       </span>
@@ -1556,9 +1806,8 @@ export default function ReviewBriefPage() {
               {copyMessage && (
                 <p
                   role="status"
-                  className={`font-body text-body-sm print:hidden ${
-                    copyIsError ? 'text-[#93000A]' : 'text-[#15803D]'
-                  }`}
+                  className={`font-body text-body-sm print:hidden ${copyIsError ? 'text-[#93000A]' : 'text-[#15803D]'
+                    }`}
                 >
                   {copyMessage}
                 </p>
