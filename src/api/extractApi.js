@@ -11,14 +11,25 @@ export function getApiBaseUrl() {
   return null;
 }
 
+const FRIENDLY_COMPARE_ERROR =
+  'We could not fully check the update. Your saved project has not changed. Try again, or edit the new message and check it again.';
+
 function formatErrorDetail(detail) {
   if (!detail) return null;
-  if (typeof detail === 'string') return detail;
+  if (typeof detail === 'string') {
+    const cleaned = detail.replace(/^Value error,\s*/i, '').trim();
+    return cleaned || null;
+  }
   if (Array.isArray(detail)) {
-    const messages = detail
-      .map((entry) => entry?.msg)
-      .filter((msg) => typeof msg === 'string' && msg.trim().length > 0);
-    if (messages.length > 0) return messages.join(' ');
+    const unique = [];
+    detail.forEach((entry) => {
+      const raw = typeof entry?.msg === 'string' ? entry.msg : '';
+      const cleaned = raw.replace(/^Value error,\s*/i, '').trim();
+      if (cleaned && !unique.includes(cleaned)) {
+        unique.push(cleaned);
+      }
+    });
+    if (unique.length > 0) return unique.join(' ');
   }
   return null;
 }
@@ -106,15 +117,19 @@ export async function compareRequest(savedItems, newMessage) {
   }
 
   if (!response.ok) {
-    let errorMessage = "We couldn't check the new message. Try again in a moment.";
+    let errorMessage = FRIENDLY_COMPARE_ERROR;
     try {
       const payload = await response.json();
       const formatted = formatErrorDetail(payload?.detail);
-      if (formatted) {
+      if (formatted && response.status === 503) {
         errorMessage = formatted;
+      } else if (formatted && response.status === 422 && /5000|empty/i.test(formatted)) {
+        errorMessage = formatted;
+      } else {
+        errorMessage = FRIENDLY_COMPARE_ERROR;
       }
     } catch {
-      throw new Error(errorMessage);
+      throw new Error(FRIENDLY_COMPARE_ERROR);
     }
     throw new Error(errorMessage);
   }
@@ -123,10 +138,10 @@ export async function compareRequest(savedItems, newMessage) {
   try {
     data = await response.json();
   } catch {
-    throw new Error('Something went wrong on our side. Please try again.');
+    throw new Error(FRIENDLY_COMPARE_ERROR);
   }
   if (!data || !Array.isArray(data.added_items) || !Array.isArray(data.conflicts)) {
-    throw new Error('Something went wrong while checking the new message. Please try again.');
+    throw new Error(FRIENDLY_COMPARE_ERROR);
   }
 
   return data;

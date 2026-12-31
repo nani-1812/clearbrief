@@ -1,8 +1,10 @@
+import json
 import logging
 import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -17,7 +19,11 @@ from schemas import (
     LLMExtractResult,
     NegationCheckResult,
 )
-from validators import validate_conflict_items, verify_and_validate_items
+from validators import (
+    normalize_saved_items,
+    validate_conflict_items,
+    verify_and_validate_items,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +84,7 @@ Rules you must follow:
    - confirmed: the client states a requirement or fact explicitly and clearly.
    - unclear: the client mentions a topic, but its meaning, scope, or value is ambiguous, vague, conditional, or undecided (for example: "modern", "simple", "ASAP", "quickly", "not sure", "maybe", "around", "might need").
    - missing: a normal part of a brief that the message never mentions at all.
+   - NEVER return status "answered". Only the user creates answered items.
    Additional unclear rules:
    - An amount without a currency (for example "Budget is 10000") must be unclear, with a question asking for the currency.
    - A deadline without a specific date (for example "Needed before shop 1st anniversary") must be unclear, with a question asking for the exact date.
@@ -382,7 +389,7 @@ Rules:
 6. Do not include unmentioned saved items in added_items or conflicts.
 7. Preserve negations accurately.
 8. Allowed categories: deliverable, pages, feature, constraint, date, responsibility, content, definition_of_done.
-9. Allowed statuses: confirmed, unclear, missing.
+9. Allowed statuses: confirmed, unclear, missing. NEVER return "answered".
 """
 
 
@@ -444,39 +451,52 @@ def call_gemini_compare(
 
 
 def compare_with_retry(
-    saved_items: list[ExtractedItem],
+    saved_items: list[Any],
     new_message: str,
     llm_caller: Callable[[list[ExtractedItem], str, str | None], str] | None = None,
     support_checker: Callable[[str, str], NegationCheckResult] | None = None,
 ) -> CompareResponse:
     caller = llm_caller or call_gemini_compare
     checker = support_checker if support_checker is not None else check_item_support
+    clean_saved_items = normalize_saved_items(saved_items)
     feedback: str | None = None
-    parsed: LLMCompareResult | None = None
+    parsed_payload: dict[str, Any] | None = None
 
     for attempt in range(2):
-        raw_text = caller(saved_items, new_message, feedback)
+        raw_text = caller(clean_saved_items, new_message, feedback)
         try:
-            parsed = LLMCompareResult.model_validate_json(raw_text)
+            candidate = json.loads(raw_text)
+            if (
+                not isinstance(candidate, dict)
+                or not isinstance(candidate.get("added_items"), list)
+                or not isinstance(candidate.get("conflicts"), list)
+            ):
+                raise ValueError("Response must be a JSON object with 'added_items' and 'conflicts' lists.")
+            parsed_payload = candidate
             break
-        except (ValidationError, ValueError) as exc:
+        except (ValueError, TypeError) as exc:
+            logger.warning(
+                "Compare output failed JSON structure check (attempt=%s/2, error_type=%s).",
+                attempt + 1,
+                exc.__class__.__name__,
+            )
             if attempt == 0:
-                feedback = str(exc)
+                feedback = "Return a JSON object with 'added_items' and 'conflicts' arrays."
                 continue
             raise ExtractionError(
-                "The AI returned invalid structured output after 1 retry. Please try again."
+                "We could not fully check the update. Your saved project has not changed. Try again, or edit the new message and check it again."
             ) from exc
 
-    assert parsed is not None
+    assert parsed_payload is not None
     added_items, _ = verify_and_validate_items(
         new_message,
-        parsed.added_items,
+        parsed_payload["added_items"],
         support_checker=checker,
         include_missing_backstop=False,
     )
     conflicts = validate_conflict_items(
         new_message,
-        parsed.conflicts,
+        parsed_payload["conflicts"],
         support_checker=checker,
     )
     return CompareResponse(

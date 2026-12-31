@@ -90,6 +90,10 @@ def is_fact(item: ExtractedItem) -> bool:
     return item.status == "confirmed" and not has_warning
 
 
+def is_answered(item: ExtractedItem) -> bool:
+    return item.status == "answered"
+
+
 def format_category(category: str) -> str:
     if category in CATEGORY_LABELS:
         return CATEGORY_LABELS[category]
@@ -98,7 +102,8 @@ def format_category(category: str) -> str:
 
 
 def format_item_text(item: ExtractedItem) -> str:
-    text = item.text.strip()
+    raw = (item.answer if item.status == "answered" and item.answer else item.text) or ""
+    text = raw.strip()
     lower = text.lower()
     if lower.endswith(" timeline constraint"):
         word = text[: -len(" timeline constraint")].strip().lower()
@@ -150,7 +155,8 @@ def make_question(item: ExtractedItem) -> str:
 def build_brief(items: list[ExtractedItem], project_name: str = "") -> BriefResponse:
     clean_name = project_name.strip() or "Your project"
     facts = [item for item in items if is_fact(item)]
-    pending = [item for item in items if not is_fact(item)]
+    answered = [item for item in items if is_answered(item)]
+    pending = [item for item in items if not is_fact(item) and not is_answered(item)]
 
     pending_sorted = sorted(
         pending,
@@ -167,6 +173,11 @@ def build_brief(items: list[ExtractedItem], project_name: str = "") -> BriefResp
     else:
         lines.append("- Not decided yet")
 
+    if answered:
+        lines.extend(["", "Answered by you:"])
+        for item in answered:
+            lines.append(f"- {format_category(item.category)}: {format_item_text(item)}")
+
     if pending_sorted or not items:
         lines.extend(["", "Not decided yet:"])
         if pending_sorted:
@@ -182,6 +193,13 @@ def build_brief(items: list[ExtractedItem], project_name: str = "") -> BriefResp
     checklist: list[ChecklistItem] = []
     index = 1
     for item in facts:
+        label = format_category(item.category)
+        checklist.append(
+            ChecklistItem(id=f"c{index}", text=f"{label}: {format_item_text(item)}", done=False)
+        )
+        index += 1
+
+    for item in answered:
         label = format_category(item.category)
         checklist.append(
             ChecklistItem(id=f"c{index}", text=f"{label}: {format_item_text(item)}", done=False)

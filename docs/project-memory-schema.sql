@@ -40,8 +40,9 @@ create table if not exists public.project_items (
     )
   ),
   text text not null,
-  status text not null check (status in ('confirmed', 'unclear', 'missing')),
+  status text not null check (status in ('confirmed', 'unclear', 'missing', 'answered')),
   quote text not null default '',
+  answer text,
   warning text,
   sort_order integer not null default 0,
   created_at timestamptz not null default now()

@@ -348,6 +348,7 @@ export default function ProjectsPage() {
             text: item.text,
             status: item.status,
             quote: item.quote ?? '',
+            answer: item.answer ?? null,
             warning: item.warning ?? null,
           })),
         },

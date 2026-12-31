@@ -67,6 +67,10 @@ export function isConfirmedFact(item) {
   return item?.status === 'confirmed' && !(item?.warning && String(item.warning).trim());
 }
 
+export function isAnsweredItem(item) {
+  return item?.status === 'answered';
+}
+
 export function formatCategoryLabel(category) {
   if (CATEGORY_LABELS[category]) return CATEGORY_LABELS[category];
   const text = String(category || 'detail').replace(/_/g, ' ');
@@ -95,7 +99,10 @@ export function generateChecklist(items = []) {
   if (!Array.isArray(items)) return [];
 
   const facts = items.filter((item) => isConfirmedFact(item));
-  const pending = sortPendingItems(items.filter((item) => !isConfirmedFact(item)));
+  const answered = items.filter((item) => isAnsweredItem(item));
+  const pending = sortPendingItems(
+    items.filter((item) => !isConfirmedFact(item) && !isAnsweredItem(item))
+  );
 
   const list = [];
   let index = 1;
@@ -105,6 +112,17 @@ export function generateChecklist(items = []) {
     list.push({
       id: `c${index}`,
       text: `${label}: ${formatItemDisplayText(item)}`,
+      done: false,
+    });
+    index += 1;
+  });
+
+  answered.forEach((item) => {
+    const label = formatCategoryLabel(item.category);
+    const answerText = String(item.answer || item.text || '').trim();
+    list.push({
+      id: `c${index}`,
+      text: `${label}: ${answerText}`,
       done: false,
     });
     index += 1;
@@ -130,7 +148,9 @@ export function generateChecklist(items = []) {
 export function generateQuestions(items = []) {
   if (!Array.isArray(items)) return [];
 
-  const pending = sortPendingItems(items.filter((item) => !isConfirmedFact(item)));
+  const pending = sortPendingItems(
+    items.filter((item) => !isConfirmedFact(item) && !isAnsweredItem(item))
+  );
   const questions = [];
 
   pending.forEach((item) => {

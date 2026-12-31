@@ -249,6 +249,7 @@ export function AppProvider({ children }) {
         text: item.text,
         status: item.status,
         quote: item.quote ?? '',
+        answer: item.answer ?? null,
         warning: item.warning ?? null,
       })),
       rejected: Array.isArray(project.rejected_items) ? project.rejected_items : [],
@@ -427,7 +428,7 @@ export function AppProvider({ children }) {
     const unresolvedCount =
       typeof options.unresolvedCount === 'number'
         ? options.unresolvedCount
-        : itemsList.filter((item) => !isConfirmedFact(item)).length;
+        : itemsList.filter((item) => !isConfirmedFact(item) && item.status !== 'answered').length;
     const hasExtraction = Boolean(extractResult);
 
     if (user?.id) {

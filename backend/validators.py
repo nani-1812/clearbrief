@@ -1,11 +1,12 @@
 import re
 from collections.abc import Callable
+from typing import Any
 
 from schemas import (
+    QUOTE_NOT_FOUND_WARNING,
     Category,
     ConflictItem,
     ExtractedItem,
-    LLMItem,
     NegationCheckResult,
     RejectedItem,
 )
@@ -16,6 +17,19 @@ REQUIRED_CATEGORIES: tuple[Category, ...] = (
     "content",
     "date",
     "definition_of_done",
+)
+
+VALID_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "deliverable",
+        "pages",
+        "feature",
+        "constraint",
+        "date",
+        "responsibility",
+        "content",
+        "definition_of_done",
+    }
 )
 
 SENTENCE_SPLIT_PATTERN = re.compile(r"[.!?;]+|\r?\n+|\bbut\b", re.IGNORECASE)
@@ -40,7 +54,31 @@ CONCRETE_DATE_PATTERN = re.compile(
     r"(?:\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{4}\b)",
     re.IGNORECASE,
 )
-STOPWORDS = frozenset({"the", "a", "an", "to", "of", "for", "on", "in", "is", "are", "be", "and", "or", "with", "we", "our", "you", "your", "it", "this", "that"})
+STOPWORDS = frozenset(
+    {
+        "the",
+        "a",
+        "an",
+        "to",
+        "of",
+        "for",
+        "on",
+        "in",
+        "is",
+        "are",
+        "be",
+        "and",
+        "or",
+        "with",
+        "we",
+        "our",
+        "you",
+        "your",
+        "it",
+        "this",
+        "that",
+    }
+)
 
 
 def normalize_quotes(text: str) -> str:
@@ -126,7 +164,13 @@ def _content_tokens(text: str) -> set[str]:
     return {w for w in words if w not in STOPWORDS}
 
 
-def _is_near_duplicate(existing: ExtractedItem, candidate_status: str, candidate_category: str, candidate_text: str, candidate_quote: str) -> bool:
+def _is_near_duplicate(
+    existing: ExtractedItem,
+    candidate_status: str,
+    candidate_category: str,
+    candidate_text: str,
+    candidate_quote: str,
+) -> bool:
     if existing.status != candidate_status or existing.category != candidate_category:
         return False
     if candidate_status == "missing":
@@ -180,29 +224,39 @@ def _default_negation_fallback(sentence_negs: list[str]) -> str:
     )
 
 
+def _get_attr(item: Any, key: str, default: Any = "") -> Any:
+    if isinstance(item, dict):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
 def _evaluate_confirmed_item(
     original_message: str,
-    item: LLMItem,
+    category: str,
+    text: str,
+    status: str,
+    quote: str,
+    question: str | None,
     support_checker: Callable[[str, str], NegationCheckResult] | None = None,
 ) -> tuple[str, str | None, str | None]:
-    final_status = item.status
+    final_status = status
     warning: str | None = None
-    question: str | None = item.question
+    next_question: str | None = question
 
-    if item.status != "confirmed":
-        return final_status, warning, question
+    if status != "confirmed":
+        return final_status, warning, next_question
 
-    sentence = find_sentence_for_quote(original_message, item.quote)
+    sentence = find_sentence_for_quote(original_message, quote)
     sentence_negs = find_negation_words(sentence)
     if sentence_negs:
         if support_checker is None:
-            item_negs = find_negation_words(item.text)
+            item_negs = find_negation_words(text)
             if not item_negs:
                 final_status = "unclear"
                 warning = _default_negation_fallback(sentence_negs)
         else:
             try:
-                check = support_checker(sentence, item.text)
+                check = support_checker(sentence, text)
                 if not check.supported:
                     final_status = "unclear"
                     reason = check.reason.strip() if check.reason else ""
@@ -211,22 +265,228 @@ def _evaluate_confirmed_item(
                 final_status = "unclear"
                 warning = _default_negation_fallback(sentence_negs)
 
-    if final_status == "confirmed" and _is_conditional_on_agreement(item.text, sentence or item.quote):
+    if final_status == "confirmed" and _is_conditional_on_agreement(text, sentence or quote):
         final_status = "unclear"
-        question = question or f"This depends on your agreement. Should we confirm: {item.text}?"
-    elif final_status == "confirmed" and _has_amount_without_currency(item.text, item.quote):
+        next_question = next_question or f"This depends on your agreement. Should we confirm: {text}?"
+    elif final_status == "confirmed" and _has_amount_without_currency(text, quote):
         final_status = "unclear"
-        question = question or "Which currency is this amount in?"
-    elif final_status == "confirmed" and _is_date_without_concrete_date(item.category, item.text, item.quote):
+        next_question = next_question or "Which currency is this amount in?"
+    elif final_status == "confirmed" and _is_date_without_concrete_date(category, text, quote):
         final_status = "unclear"
-        question = question or "What exact date do you need this by?"
+        next_question = next_question or "What exact date do you need this by?"
 
-    return final_status, warning, question
+    return final_status, warning, next_question
+
+
+def normalize_single_saved_item(raw_item: Any) -> ExtractedItem | None:
+    if not isinstance(raw_item, dict) and not hasattr(raw_item, "category"):
+        return None
+
+    category = str(_get_attr(raw_item, "category", "") or "").strip()
+    if category not in VALID_CATEGORIES:
+        return None
+
+    raw_status = str(_get_attr(raw_item, "status", "") or "").strip().lower()
+    text = str(_get_attr(raw_item, "text", "") or "").strip()
+    quote = str(_get_attr(raw_item, "quote", "") or "").strip()
+    answer = _get_attr(raw_item, "answer", None)
+    answer_text = str(answer).strip() if answer is not None else ""
+    warning_raw = _get_attr(raw_item, "warning", None)
+    warning = str(warning_raw).strip() if warning_raw else None
+    question_raw = _get_attr(raw_item, "question", None)
+    question = str(question_raw).strip() if question_raw else None
+
+    if raw_status == "missing":
+        return ExtractedItem(
+            category=category,
+            text="To be confirmed",
+            status="missing",
+            quote="",
+            answer=None,
+            warning=None,
+            question=question,
+        )
+
+    if raw_status == "answered":
+        clean_answer = answer_text or text
+        if not clean_answer:
+            return None
+        return ExtractedItem(
+            category=category,
+            text=clean_answer,
+            status="answered",
+            quote="",
+            answer=clean_answer,
+            warning=None,
+            question=None,
+        )
+
+    if raw_status == "confirmed" and not quote:
+        clean_answer = answer_text or text
+        if not clean_answer:
+            return None
+        return ExtractedItem(
+            category=category,
+            text=clean_answer,
+            status="answered",
+            quote="",
+            answer=clean_answer,
+            warning=None,
+            question=None,
+        )
+
+    if not text:
+        return None
+
+    if raw_status == "unclear":
+        if not quote and not warning:
+            warning = QUOTE_NOT_FOUND_WARNING
+        return ExtractedItem(
+            category=category,
+            text=text,
+            status="unclear",
+            quote=quote,
+            answer=None,
+            warning=warning,
+            question=question,
+        )
+
+    if raw_status == "confirmed":
+        return ExtractedItem(
+            category=category,
+            text=text,
+            status="confirmed",
+            quote=quote,
+            answer=None,
+            warning=warning,
+            question=question,
+        )
+
+    return None
+
+
+def migrate_legacy_confirmed_without_quote(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    migrated: list[dict[str, Any]] = []
+    changed = 0
+    for item in items:
+        if (
+            isinstance(item, dict)
+            and str(item.get("status", "")).strip().lower() == "confirmed"
+            and not str(item.get("quote", "") or "").strip()
+        ):
+            clean_answer = str(item.get("answer") or item.get("text") or "").strip()
+            updated = {
+                **item,
+                "status": "answered",
+                "answer": clean_answer,
+                "text": clean_answer,
+                "quote": "",
+                "warning": None,
+            }
+            migrated.append(updated)
+            changed += 1
+        else:
+            migrated.append(item)
+    return migrated, changed
+
+
+def normalize_saved_items(raw_items: list[Any]) -> list[ExtractedItem]:
+    normalized: list[ExtractedItem] = []
+    seen_keys: set[tuple[str, ...]] = set()
+    for raw in raw_items:
+        item = normalize_single_saved_item(raw)
+        if item is None:
+            continue
+        key = _dedupe_key(item.category, item.status, item.text, item.quote)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        normalized.append(item)
+    return normalized
+
+
+def _validate_single_model_item(
+    original_message: str,
+    raw_item: Any,
+    support_checker: Callable[[str, str], NegationCheckResult] | None = None,
+) -> tuple[ExtractedItem | None, RejectedItem | None]:
+    category = str(_get_attr(raw_item, "category", "") or "").strip()
+    if category not in VALID_CATEGORIES:
+        return None, None
+
+    raw_status = str(_get_attr(raw_item, "status", "") or "").strip().lower()
+    if raw_status == "answered":
+        raw_status = "unclear"
+
+    text = str(_get_attr(raw_item, "text", "") or "").strip()
+    quote = str(_get_attr(raw_item, "quote", "") or "").strip()
+    question_raw = _get_attr(raw_item, "question", None)
+    question = str(question_raw).strip() if question_raw else None
+
+    if raw_status == "missing":
+        return (
+            ExtractedItem(
+                category=category,
+                text="To be confirmed",
+                status="missing",
+                quote="",
+                answer=None,
+                warning=None,
+                question=question,
+            ),
+            None,
+        )
+
+    if raw_status not in ("confirmed", "unclear"):
+        return None, None
+
+    if not text:
+        return None, None
+
+    if not quote or not quote_exists_in_message(original_message, quote):
+        rejected = RejectedItem(
+            text=text,
+            quote=quote,
+            reason=QUOTE_NOT_FOUND_WARNING,
+        )
+        downgraded = ExtractedItem(
+            category=category,
+            text=text,
+            status="unclear",
+            quote="",
+            answer=None,
+            warning=QUOTE_NOT_FOUND_WARNING,
+            question=question or f"We could not match a quote for '{text}'. Can you confirm this detail?",
+        )
+        return downgraded, rejected
+
+    final_status, warning, next_question = _evaluate_confirmed_item(
+        original_message,
+        category,
+        text,
+        raw_status,
+        quote,
+        question,
+        support_checker=support_checker,
+    )
+
+    return (
+        ExtractedItem(
+            category=category,
+            text=text,
+            status=final_status,
+            quote=quote,
+            answer=None,
+            warning=warning,
+            question=next_question,
+        ),
+        None,
+    )
 
 
 def verify_and_validate_items(
     original_message: str,
-    llm_items: list[LLMItem],
+    llm_items: list[Any],
     support_checker: Callable[[str, str], NegationCheckResult] | None = None,
     include_missing_backstop: bool = True,
 ) -> tuple[list[ExtractedItem], list[RejectedItem]]:
@@ -234,41 +494,18 @@ def verify_and_validate_items(
     rejected_items: list[RejectedItem] = []
     seen_keys: set[tuple[str, ...]] = set()
 
-    for item in llm_items:
-        if item.status == "missing":
-            key = _dedupe_key(item.category, "missing", "To be confirmed", "")
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            verified_items.append(
-                ExtractedItem(
-                    category=item.category,
-                    text="To be confirmed",
-                    status="missing",
-                    quote="",
-                    warning=None,
-                    question=item.question,
-                )
-            )
-            continue
-
-        if not quote_exists_in_message(original_message, item.quote):
-            rejected_items.append(
-                RejectedItem(
-                    text=item.text,
-                    quote=item.quote,
-                    reason="Quote does not exist verbatim in the original message.",
-                )
-            )
-            continue
-
-        final_status, warning, question = _evaluate_confirmed_item(
+    for raw_item in llm_items:
+        candidate, rejected = _validate_single_model_item(
             original_message,
-            item,
+            raw_item,
             support_checker=support_checker,
         )
+        if rejected is not None:
+            rejected_items.append(rejected)
+        if candidate is None:
+            continue
 
-        key = _dedupe_key(item.category, final_status, item.text, item.quote)
+        key = _dedupe_key(candidate.category, candidate.status, candidate.text, candidate.quote)
         if key in seen_keys:
             continue
 
@@ -276,28 +513,26 @@ def verify_and_validate_items(
             (
                 idx
                 for idx, existing in enumerate(verified_items)
-                if _is_near_duplicate(existing, final_status, item.category, item.text, item.quote)
+                if _is_near_duplicate(
+                    existing,
+                    candidate.status,
+                    candidate.category,
+                    candidate.text,
+                    candidate.quote,
+                )
             ),
             None,
         )
         if duplicate_index is not None:
             existing = verified_items[duplicate_index]
-            if not existing.question and question:
-                verified_items[duplicate_index] = existing.model_copy(update={"question": question})
+            if not existing.question and candidate.question:
+                verified_items[duplicate_index] = existing.model_copy(
+                    update={"question": candidate.question}
+                )
             continue
 
         seen_keys.add(key)
-
-        verified_items.append(
-            ExtractedItem(
-                category=item.category,
-                text=item.text,
-                status=final_status,
-                quote=item.quote,
-                warning=warning,
-                question=question,
-            )
-        )
+        verified_items.append(candidate)
 
     if include_missing_backstop:
         present_categories = {item.category for item in verified_items}
@@ -309,6 +544,7 @@ def verify_and_validate_items(
                         text="To be confirmed",
                         status="missing",
                         quote="",
+                        answer=None,
                         warning=None,
                     )
                 )
@@ -318,24 +554,38 @@ def verify_and_validate_items(
 
 def validate_conflict_items(
     new_message: str,
-    conflicts: list[ConflictItem],
+    raw_conflicts: list[Any],
     support_checker: Callable[[str, str], NegationCheckResult] | None = None,
 ) -> list[ConflictItem]:
     validated: list[ConflictItem] = []
-    for conflict in conflicts:
-        new_item = conflict.new_item
-        if new_item.status == "missing":
-            validated.append(conflict)
+    seen: set[tuple[str, str, str, str]] = set()
+
+    for raw in raw_conflicts:
+        if not isinstance(raw, dict) and not hasattr(raw, "old_item"):
             continue
-        if not quote_exists_in_message(new_message, new_item.quote):
+        raw_old = _get_attr(raw, "old_item", None)
+        raw_new = _get_attr(raw, "new_item", None)
+        old_item = normalize_single_saved_item(raw_old)
+        if old_item is None or raw_new is None:
             continue
-        final_status, _warning, question = _evaluate_confirmed_item(
+
+        new_item, _ = _validate_single_model_item(
             new_message,
-            new_item,
+            raw_new,
             support_checker=support_checker,
         )
-        updated_new = new_item.model_copy(
-            update={"status": final_status, "question": question}
+        if new_item is None:
+            continue
+
+        key = (
+            old_item.category,
+            normalize_key_text(old_item.text),
+            new_item.category,
+            normalize_key_text(new_item.text),
         )
-        validated.append(ConflictItem(old_item=conflict.old_item, new_item=updated_new))
+        if key in seen:
+            continue
+        seen.add(key)
+        validated.append(ConflictItem(old_item=old_item, new_item=new_item))
+
     return validated

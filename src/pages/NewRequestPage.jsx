@@ -487,7 +487,7 @@ export default function NewRequestPage() {
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+            <div className="flex flex-col gap-3 pt-1">
               <p className="font-body text-body-sm rich-card-body">
                 {!hasProjectName || !hasMessage
                   ? isUpdateMode
@@ -497,7 +497,7 @@ export default function NewRequestPage() {
                     ? "Your saved project won't change until you save it."
                     : "We'll sort this into Confirmed, Unclear, and Missing."}
               </p>
-              <div className="flex items-center gap-3 self-end sm:self-auto">
+              <div className="flex items-center justify-end gap-3">
                 {isUpdateMode && (
                   <button
                     type="button"

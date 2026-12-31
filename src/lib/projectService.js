@@ -72,17 +72,59 @@ export async function getProjectById(projectId, userId) {
 
   const { data: items, error: itemsError } = await supabase
     .from('project_items')
-    .select('id, category, text, status, quote, warning, sort_order')
+    .select('id, category, text, status, quote, answer, warning, sort_order')
     .eq('project_id', projectId)
     .eq('user_id', userId)
     .order('sort_order', { ascending: true });
 
-  if (itemsError) return { data: null, error: itemsError };
+  let rawItems = items;
+  if (itemsError && String(itemsError.message || '').toLowerCase().includes('answer')) {
+    const fallback = await supabase
+      .from('project_items')
+      .select('id, category, text, status, quote, warning, sort_order')
+      .eq('project_id', projectId)
+      .eq('user_id', userId)
+      .order('sort_order', { ascending: true });
+    if (fallback.error) return { data: null, error: fallback.error };
+    rawItems = fallback.data ?? [];
+  } else if (itemsError) {
+    return { data: null, error: itemsError };
+  }
+
+  const normalizedItems = (rawItems ?? []).map((item) => {
+    const quote = item.quote ?? '';
+    if (item.status === 'confirmed' && !String(quote).trim()) {
+      const answerText = String(item.answer || item.text || '').trim();
+      return {
+        ...item,
+        status: 'answered',
+        answer: answerText,
+        text: answerText,
+        quote: '',
+        warning: null,
+      };
+    }
+    if (item.status === 'answered') {
+      const answerText = String(item.answer || item.text || '').trim();
+      return {
+        ...item,
+        answer: answerText,
+        text: answerText,
+        quote: '',
+        warning: null,
+      };
+    }
+    return {
+      ...item,
+      quote,
+      answer: item.answer ?? null,
+    };
+  });
 
   return {
     data: {
       project,
-      items: items ?? [],
+      items: normalizedItems,
     },
     error: null,
   };
@@ -165,9 +207,10 @@ export async function saveProject({
       project_id: savedProject.id,
       user_id: userId,
       category: item.category,
-      text: item.text,
+      text: item.status === 'answered' ? (item.answer || item.text || '') : item.text,
       status: item.status,
-      quote: item.quote ?? '',
+      quote: item.status === 'answered' ? '' : (item.quote ?? ''),
+      answer: item.status === 'answered' ? (item.answer || item.text || '') : null,
       warning: item.warning ?? null,
       sort_order: idx,
     }));
@@ -176,7 +219,13 @@ export async function saveProject({
       .from('project_items')
       .insert(itemRows);
 
-    if (insertItemsError) return { data: null, error: insertItemsError };
+    if (insertItemsError && String(insertItemsError.message || '').toLowerCase().includes('answer')) {
+      const fallbackRows = itemRows.map(({ answer: _answer, ...rest }) => rest);
+      const fallbackInsert = await supabase.from('project_items').insert(fallbackRows);
+      if (fallbackInsert.error) return { data: null, error: fallbackInsert.error };
+    } else if (insertItemsError) {
+      return { data: null, error: insertItemsError };
+    }
   }
 
   return { data: savedProject, error: null };

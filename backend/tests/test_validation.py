@@ -211,7 +211,7 @@ def test_multiple_facts_in_one_sentence_become_separate_items():
     assert len(content_items) == 3
 
 
-def test_made_up_quote_is_rejected():
+def test_made_up_quote_is_downgraded_to_unclear_with_warning():
     message = "We need a 5-page website for our bakery before Diwali."
     items = [
         LLMItem(
@@ -226,8 +226,12 @@ def test_made_up_quote_is_rejected():
 
     assert len(rejected) == 1
     assert rejected[0].text == "Online payment checkout"
-    assert "not exist" in rejected[0].reason.lower()
-    assert [item.category for item in verified] == list(REQUIRED_CATEGORIES)
+    feature_items = [item for item in verified if item.category == "feature"]
+    assert len(feature_items) == 1
+    assert feature_items[0].status == "unclear"
+    assert feature_items[0].quote == ""
+    assert feature_items[0].warning == "Source quote not found, please check."
+    assert {item.category for item in verified} == set(REQUIRED_CATEGORIES)
 
 
 def test_quote_check_preserves_case_and_punctuation_but_normalizes_whitespace_and_quotes():
@@ -536,5 +540,183 @@ def test_compare_verifies_conflict_quotes_and_omits_missing_backstop():
 
     assert len(result.added_items) == 1
     assert all(item.status != "missing" for item in result.added_items)
-    assert len(result.conflicts) == 1
-    assert result.conflicts[0].new_item.quote == "before June 1"
+    assert len(result.conflicts) == 2
+    downgraded = [c.new_item for c in result.conflicts if c.new_item.text == "Launch May 30"]
+    assert len(downgraded) == 1
+    assert downgraded[0].status == "unclear"
+    assert downgraded[0].quote == ""
+    assert downgraded[0].warning == "Source quote not found, please check."
+    valid = [c.new_item for c in result.conflicts if c.new_item.quote == "before June 1"]
+    assert len(valid) == 1
+    assert valid[0].status == "confirmed"
+
+
+def test_answered_item_accepted_in_compare_request():
+    from extractor import compare_with_retry
+    from schemas import CompareRequest
+
+    req = CompareRequest(
+        saved_items=[
+            {
+                "category": "pages",
+                "text": "Home, Menu, Contact",
+                "status": "answered",
+                "answer": "Home, Menu, Contact",
+                "quote": "",
+            },
+            {
+                "category": "date",
+                "text": "Launch May 15",
+                "status": "confirmed",
+                "quote": "May 15",
+            },
+        ],
+        new_message="Add a catering form please.",
+    )
+
+    def fake_compare(saved_items, _msg, _feedback):
+        assert any(i.status == "answered" and i.quote == "" for i in saved_items)
+        return json.dumps(
+            {
+                "added_items": [
+                    {
+                        "category": "feature",
+                        "text": "Catering form",
+                        "status": "confirmed",
+                        "quote": "catering form",
+                    }
+                ],
+                "conflicts": [],
+            }
+        )
+
+    result = compare_with_retry(
+        req.saved_items,
+        req.new_message,
+        llm_caller=fake_compare,
+        support_checker=lambda _s, _t: NegationCheckResult(supported=True, reason="ok"),
+    )
+
+    assert len(result.added_items) == 1
+    assert result.added_items[0].status == "confirmed"
+    assert result.added_items[0].quote == "catering form"
+
+
+def test_compare_downgrades_confirmed_without_quote_and_keeps_other_items():
+    from extractor import compare_with_retry
+
+    def fake_compare(_saved, _msg, _feedback):
+        return json.dumps(
+            {
+                "added_items": [
+                    {
+                        "category": "feature",
+                        "text": "Blog section",
+                        "status": "confirmed",
+                        "quote": "",
+                    },
+                    {
+                        "category": "feature",
+                        "text": "Contact form",
+                        "status": "confirmed",
+                        "quote": "contact form",
+                    },
+                ],
+                "conflicts": [],
+            }
+        )
+
+    result = compare_with_retry(
+        [],
+        "Please add a contact form.",
+        llm_caller=fake_compare,
+        support_checker=lambda _s, _t: NegationCheckResult(supported=True, reason="ok"),
+    )
+
+    assert len(result.added_items) == 2
+    blog = next(i for i in result.added_items if i.text == "Blog section")
+    contact = next(i for i in result.added_items if i.text == "Contact form")
+    assert blog.status == "unclear"
+    assert blog.quote == ""
+    assert blog.warning == "Source quote not found, please check."
+    assert contact.status == "confirmed"
+    assert contact.quote == "contact form"
+
+
+def test_compare_invalid_json_twice_returns_friendly_error():
+    from extractor import compare_with_retry
+
+    calls = []
+
+    def bad_llm(_saved, _msg, feedback):
+        calls.append(feedback)
+        return "not json"
+
+    with pytest.raises(ExtractionError) as exc_info:
+        compare_with_retry([], "Add a gallery page.", llm_caller=bad_llm)
+
+    assert len(calls) == 2
+    msg = str(exc_info.value)
+    assert "We could not fully check the update." in msg
+    assert "Value error" not in msg
+
+
+def test_migrate_legacy_confirmed_without_quote_turns_into_answered():
+    from validators import migrate_legacy_confirmed_without_quote
+
+    rows = [
+        {"category": "pages", "text": "Home, About", "status": "confirmed", "quote": ""},
+        {"category": "date", "text": "May 15", "status": "confirmed", "quote": "May 15"},
+        {"category": "content", "text": "Client photos", "status": "confirmed", "quote": "   "},
+    ]
+
+    migrated, changed = migrate_legacy_confirmed_without_quote(rows)
+
+    assert changed == 2
+    assert migrated[0]["status"] == "answered"
+    assert migrated[0]["answer"] == "Home, About"
+    assert migrated[0]["quote"] == ""
+    assert migrated[1]["status"] == "confirmed"
+    assert migrated[1]["quote"] == "May 15"
+    assert migrated[2]["status"] == "answered"
+    assert migrated[2]["answer"] == "Client photos"
+
+
+def test_compare_request_message_length_5000_limit():
+    from schemas import CompareRequest
+
+    ok_req = CompareRequest(saved_items=[], new_message="a" * 5000)
+    assert len(ok_req.new_message) == 5000
+
+    with pytest.raises(ValidationError, match="5000"):
+        CompareRequest(saved_items=[], new_message="a" * 5001)
+
+
+def test_compare_unmatched_quote_after_normalization_downgraded_to_unclear():
+    from extractor import compare_with_retry
+
+    def fake_compare(_saved, _msg, _feedback):
+        return json.dumps(
+            {
+                "added_items": [
+                    {
+                        "category": "feature",
+                        "text": "Online booking",
+                        "status": "confirmed",
+                        "quote": "don\u2019t skip BOOKING",
+                    }
+                ],
+                "conflicts": [],
+            }
+        )
+
+    result = compare_with_retry(
+        [],
+        "We don't skip booking on weekends.",
+        llm_caller=fake_compare,
+    )
+
+    assert len(result.added_items) == 1
+    assert result.added_items[0].status == "unclear"
+    assert result.added_items[0].quote == ""
+    assert result.added_items[0].warning == "Source quote not found, please check."

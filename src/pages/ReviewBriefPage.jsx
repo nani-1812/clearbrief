@@ -10,6 +10,7 @@ import {
 import {
   formatCategoryLabel,
   formatItemDisplayText,
+  isAnsweredItem,
   isConfirmedFact,
 } from '../lib/briefGenerator';
 import { computeProjectStatus, getBadgeForStatus } from '../lib/projectService';
@@ -157,24 +158,28 @@ function StatusRoofCard({
   items,
   sampleItems,
   structuredItems,
+  answeredItems,
   headerBgClass,
   highlightColor,
-  shadowStyle,
-  isOpen,
+  shadowColor,
+  isActive,
+  isShrunk,
   onOpen,
   onClose,
-  onToggle,
   onHoverItem,
   onResolveItem,
   onUndoItem,
+  onUpdateAnswer,
   resolvedKeys,
 }) {
   const hasStructured = Array.isArray(structuredItems);
+  const answeredList = Array.isArray(answeredItems) ? answeredItems : [];
   const fallbackItems = Array.isArray(sampleItems)
     ? sampleItems
     : items.map((text, idx) => ({ text, quote: '', sampleKey: `${title}-${idx}` }));
   const count = hasStructured ? structuredItems.length : fallbackItems.length;
   const canResolveCard = title === 'Unclear' || title === 'Missing';
+  const showAnsweredSection = title === 'Confirmed' && answeredList.length > 0;
 
   return (
     <div
@@ -183,25 +188,36 @@ function StatusRoofCard({
         onHoverItem(null, null);
         onClose();
       }}
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggle();
+      onFocus={onOpen}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
+          onHoverItem(null, null);
+          onClose();
+        }
       }}
-      style={shadowStyle}
-      className={`relative sketch-card rich-card-teal border-2 overflow-hidden flex flex-col min-w-0 min-h-[260px] cursor-pointer transition-transform duration-150 ease-out origin-center print-avoid-break print:scale-100 ${
-        isOpen ? 'scale-[1.03] z-30' : 'scale-100 z-0'
+      style={{
+        boxShadow: `4px 4px 0px ${shadowColor}`,
+        '--col-shadow-color': shadowColor,
+      }}
+      className={`review-column-card relative sketch-card rich-card-teal border-2 overflow-hidden flex flex-col min-w-0 min-h-[260px] print-avoid-break print:transform-none ${
+        isActive ? 'is-active' : isShrunk ? 'is-shrunk' : ''
       }`}
     >
       <div className={`${headerBgClass} border-b-2 border-[#08132B] px-4 py-2.5`}>
         <h3 className="font-headline text-title-md text-[#08132B]">
           {title} ({count})
         </h3>
+        {showAnsweredSection && (
+          <p className="font-body text-[12px] font-bold text-[#08132B] mt-0.5">
+            + {answeredList.length} answered by you
+          </p>
+        )}
       </div>
 
       <div className="p-4 flex-1 flex flex-col justify-between gap-3">
         <div className="flex-1 flex flex-col gap-2">
           {hasStructured ? (
-            structuredItems.length === 0 ? (
+            structuredItems.length === 0 && !showAnsweredSection ? (
               canResolveCard ? (
                 <EmptyColumnState title={title} />
               ) : (
@@ -215,13 +231,25 @@ function StatusRoofCard({
                   const item = entry.item;
                   const originalIndex = entry.index;
                   const isUndoable = Boolean(resolvedKeys && resolvedKeys[originalIndex]);
+                  const hasQuote = Boolean(item.quote && item.quote.trim());
+                  const itemId = `${title.toLowerCase()}-${originalIndex}`;
+                  const descId = hasQuote ? `quote-desc-${itemId}` : undefined;
                   return (
                     <li
                       key={`${item.category}-${originalIndex}`}
+                      tabIndex={0}
+                      aria-describedby={descId}
                       onMouseEnter={() => onHoverItem(item.quote || null, highlightColor)}
                       onMouseLeave={() => onHoverItem(null, null)}
-                      className="border-t border-white/20 first:border-t-0 pt-2 first:pt-0 flex flex-col gap-1"
+                      onFocus={() => onHoverItem(item.quote || null, highlightColor)}
+                      onBlur={() => onHoverItem(null, null)}
+                      className="border-t border-white/20 first:border-t-0 pt-2 first:pt-0 flex flex-col gap-1 rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                     >
+                      {hasQuote && (
+                        <span id={descId} className="sr-only">
+                          From the original message: {item.quote}
+                        </span>
+                      )}
                       {item.status === 'missing' ? (
                         <>
                           <div className="flex items-start justify-between gap-2">
@@ -241,12 +269,8 @@ function StatusRoofCard({
                               </button>
                             )}
                           </div>
-                          {item.quote && (
-                            <p
-                              className={`font-mono text-[11px] leading-snug text-[#D5E8EC] break-words ${
-                                isOpen ? '' : 'hidden print:block'
-                              }`}
-                            >
+                          {hasQuote && (
+                            <p className="hidden print:block font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
                               Client wrote: &ldquo;{item.quote}&rdquo;
                             </p>
                           )}
@@ -295,12 +319,8 @@ function StatusRoofCard({
                           <p className="text-white leading-snug break-words">
                             {formatItemDisplayText(item)}
                           </p>
-                          {item.quote && (
-                            <p
-                              className={`font-mono text-[11px] leading-snug text-[#D5E8EC] break-words ${
-                                isOpen ? '' : 'hidden print:block'
-                              }`}
-                            >
+                          {hasQuote && (
+                            <p className="hidden print:block font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
                               Client wrote: &ldquo;{item.quote}&rdquo;
                             </p>
                           )}
@@ -329,13 +349,24 @@ function StatusRoofCard({
               {fallbackItems.map((item, idx) => {
                 const itemKey = item.sampleKey || `${title}-${idx}`;
                 const isUndoable = Boolean(resolvedKeys && resolvedKeys[itemKey]);
+                const hasQuote = Boolean(item.quote && item.quote.trim());
+                const descId = hasQuote ? `quote-desc-${itemKey}` : undefined;
                 return (
                   <li
                     key={itemKey}
+                    tabIndex={0}
+                    aria-describedby={descId}
                     onMouseEnter={() => onHoverItem(item.quote || null, highlightColor)}
                     onMouseLeave={() => onHoverItem(null, null)}
-                    className="border-t border-white/20 first:border-t-0 pt-2 first:pt-0 flex flex-col gap-1"
+                    onFocus={() => onHoverItem(item.quote || null, highlightColor)}
+                    onBlur={() => onHoverItem(null, null)}
+                    className="border-t border-white/20 first:border-t-0 pt-2 first:pt-0 flex flex-col gap-1 rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
                   >
+                    {hasQuote && (
+                      <span id={descId} className="sr-only">
+                        From the original message: {item.quote}
+                      </span>
+                    )}
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-white leading-snug break-words min-w-0">
                         {idx + 1}. {item.text}
@@ -365,12 +396,8 @@ function StatusRoofCard({
                         </button>
                       )}
                     </div>
-                    {item.quote && (
-                      <p
-                        className={`font-mono text-[11px] leading-snug text-[#D5E8EC] break-words ${
-                          isOpen ? '' : 'hidden print:block'
-                        }`}
-                      >
+                    {hasQuote && (
+                      <p className="hidden print:block font-mono text-[11px] leading-snug text-[#D5E8EC] break-words">
                         Client wrote: &ldquo;{item.quote}&rdquo;
                       </p>
                     )}
@@ -379,26 +406,86 @@ function StatusRoofCard({
               })}
             </ol>
           )}
+          {showAnsweredSection && (
+            <div className="flex flex-col gap-2.5 pt-2 mt-1 border-t border-white/25">
+              {answeredList.map((entry, idx) => {
+                const item = entry.item ?? entry;
+                const entryKey = entry.index ?? entry.sampleKey ?? `ans-${idx}`;
+                const answerValue = item.answer ?? item.text ?? '';
+                const categoryLabel = item.category ? formatCategoryLabel(item.category) : null;
+                return (
+                  <div
+                    key={`answered-${entryKey}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="bg-[#FAF4E8] text-[#08132B] border-2 border-dashed border-[#08132B] rounded-xs p-3 flex flex-col gap-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-xs border border-[#B83B0A] bg-[#FAF4E8] font-mono text-[10px] font-bold text-[#B83B0A]">
+                        Answered by you
+                      </span>
+                      {onUndoItem && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUndoItem(entryKey);
+                          }}
+                          className="print:hidden shrink-0 bg-white text-[#08132B] border border-[#08132B] rounded-xs px-2 py-0.5 font-label text-[11px] hover:bg-[#EFE3CC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83B0A]"
+                        >
+                          Undo
+                        </button>
+                      )}
+                    </div>
+                    {categoryLabel && (
+                      <span className="font-mono text-[11px] text-[#384668]">
+                        {categoryLabel}
+                      </span>
+                    )}
+                    <label className="font-label text-[11px] font-bold text-[#08132B]">
+                      Your answer
+                    </label>
+                    <AutoResizeTextarea
+                      rows={1}
+                      value={answerValue}
+                      aria-label={`Your answer for ${categoryLabel || 'item'}`}
+                      onChange={(e) => {
+                        if (onUpdateAnswer) {
+                          onUpdateAnswer(entryKey, e.target.value);
+                        }
+                      }}
+                      placeholder="Clear this text to move it back to Missing"
+                      className="w-full bg-white text-[#08132B] border border-[#08132B] rounded-xs px-2 py-1 font-body text-body-sm leading-snug focus:outline-none focus:ring-2 focus:ring-[#B83B0A] print:hidden"
+                    />
+                    <p className="hidden print:block font-body text-body-sm text-[#08132B] break-words">
+                      {answerValue}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function ReadinessCard({ confirmedCount, unclearCount, missingCount }) {
-  const totalCount = confirmedCount + unclearCount + missingCount;
-  const percent = totalCount > 0 ? Math.round((confirmedCount / totalCount) * 100) : 0;
+function ReadinessCard({ confirmedCount, answeredCount = 0, unclearCount, missingCount }) {
+  const stillOpenCount = unclearCount + missingCount;
+  const resolvedCount = confirmedCount + answeredCount;
+  const totalCount = resolvedCount + stillOpenCount;
+  const percent = totalCount > 0 ? Math.round((resolvedCount / totalCount) * 100) : 0;
 
   let statusText = 'No items yet.';
   if (totalCount > 0) {
     statusText =
-      confirmedCount === totalCount
+      stillOpenCount === 0
         ? 'All clear and ready to start!'
-        : `Ready to start: ${confirmedCount}/${totalCount} items clear`;
+        : `Ready to start: ${resolvedCount}/${totalCount} items clear`;
   }
 
   let barColor = '#FCA5A5';
-  if (totalCount > 0 && confirmedCount === totalCount) {
+  if (totalCount > 0 && stillOpenCount === 0) {
     barColor = '#4ADE80';
   } else if (percent >= 50) {
     barColor = '#FACC15';
@@ -432,7 +519,7 @@ function ReadinessCard({ confirmedCount, unclearCount, missingCount }) {
         />
       </div>
       <p className="font-mono text-[12px] rich-ink-muted">
-        {confirmedCount} Confirmed · {unclearCount} Unclear · {missingCount} Missing
+        {confirmedCount} from client · {answeredCount} answered by you · {stillOpenCount} still open
       </p>
     </section>
   );
@@ -610,8 +697,18 @@ export default function ReviewBriefPage() {
         setHoveredColor(null);
       }
     };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setHoveredQuote(null);
+        setHoveredColor(null);
+      }
+    };
     document.addEventListener('click', handleOutsideClick);
-    return () => document.removeEventListener('click', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('click', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -868,8 +965,13 @@ export default function ReviewBriefPage() {
   const confirmedItems = indexedItems
     ? indexedItems.filter(({ item }) => isConfirmedFact(item))
     : null;
+  const answeredItems = indexedItems
+    ? indexedItems.filter(({ item }) => isAnsweredItem(item))
+    : null;
   const unclearItems = indexedItems
-    ? indexedItems.filter(({ item }) => !isConfirmedFact(item) && item.status !== 'missing')
+    ? indexedItems.filter(
+        ({ item }) => !isConfirmedFact(item) && !isAnsweredItem(item) && item.status !== 'missing'
+      )
     : null;
   const missingItems = indexedItems
     ? indexedItems.filter(({ item }) => item.status === 'missing')
@@ -889,8 +991,17 @@ export default function ReviewBriefPage() {
   const sampleConfirmedList = [
     ...baseSampleConfirmed,
     ...baseSampleUnclear.filter((item) => sampleResolvedMap[item.sampleKey]),
-    ...baseSampleMissing.filter((item) => sampleResolvedMap[item.sampleKey]),
   ];
+  const sampleAnsweredList = baseSampleMissing
+    .filter((item) => sampleResolvedMap[item.sampleKey])
+    .map((item) => ({
+      ...item,
+      status: 'answered',
+      answer: typeof sampleResolvedMap[item.sampleKey] === 'string'
+        ? sampleResolvedMap[item.sampleKey]
+        : 'Answered by you',
+      quote: '',
+    }));
   const sampleUnclearList = baseSampleUnclear.filter((item) => !sampleResolvedMap[item.sampleKey]);
   const sampleMissingList = baseSampleMissing.filter((item) => !sampleResolvedMap[item.sampleKey]);
 
@@ -898,6 +1009,7 @@ export default function ReviewBriefPage() {
   const totalChecklistCount = brief.checklist.length;
 
   const readyConfirmedCount = extractResult ? confirmedItems.length : sampleConfirmedList.length;
+  const readyAnsweredCount = extractResult ? answeredItems.length : sampleAnsweredList.length;
   const readyUnclearCount = extractResult ? unclearItems.length : sampleUnclearList.length;
   const readyMissingCount = extractResult ? missingItems.length : sampleMissingList.length;
   const unresolvedCount = readyUnclearCount + readyMissingCount;
@@ -919,40 +1031,105 @@ export default function ReviewBriefPage() {
         [keyOrIndex]: {
           status: target.status,
           text: target.text,
+          answer: target.answer ?? null,
           warning: target.warning ?? null,
         },
       }));
-      const nextItems = extractResult.items.map((item, idx) =>
-        idx === keyOrIndex
-          ? {
-              ...item,
-              status: 'confirmed',
-              warning: null,
-              text: item.status === 'missing' ? 'Confirmed by you' : item.text,
-            }
-          : item
-      );
+      const shouldBeAnswered =
+        target.status === 'missing' || !String(target.quote || '').trim();
+      const nextItems = extractResult.items.map((item, idx) => {
+        if (idx !== keyOrIndex) return item;
+        if (shouldBeAnswered) {
+          const answerText =
+            item.status === 'missing' ? 'Confirmed by you' : (item.answer || item.text || 'Confirmed by you');
+          return {
+            ...item,
+            status: 'answered',
+            answer: answerText,
+            text: answerText,
+            quote: '',
+            warning: null,
+          };
+        }
+        return {
+          ...item,
+          status: 'confirmed',
+          warning: null,
+        };
+      });
       updateExtractItems(nextItems);
       return;
     }
 
-    setSampleResolvedMap((prev) => ({ ...prev, [keyOrIndex]: true }));
+    const defaultVal = String(keyOrIndex).startsWith('Missing-') ? 'Confirmed by you' : true;
+    setSampleResolvedMap((prev) => ({ ...prev, [keyOrIndex]: defaultVal }));
+  };
+
+  const handleUpdateAnswer = (keyOrIndex, nextValue) => {
+    if (extractResult) {
+      const trimmed = nextValue.trim();
+      const nextItems = extractResult.items.map((item, idx) => {
+        if (idx !== keyOrIndex) return item;
+        if (!trimmed) {
+          return {
+            ...item,
+            status: 'missing',
+            text: 'To be confirmed',
+            answer: null,
+            quote: '',
+            warning: null,
+          };
+        }
+        return {
+          ...item,
+          status: 'answered',
+          answer: nextValue,
+          text: nextValue,
+          quote: '',
+          warning: null,
+        };
+      });
+      updateExtractItems(nextItems);
+      return;
+    }
+
+    if (!nextValue.trim()) {
+      setSampleResolvedMap((prev) => {
+        const next = { ...prev };
+        delete next[keyOrIndex];
+        return next;
+      });
+      return;
+    }
+    setSampleResolvedMap((prev) => ({ ...prev, [keyOrIndex]: nextValue }));
   };
 
   const handleUndoItem = (keyOrIndex) => {
     if (extractResult) {
       const backup = resolvedBackups[keyOrIndex];
-      if (!backup) return;
-      const nextItems = extractResult.items.map((item, idx) =>
-        idx === keyOrIndex
-          ? {
-              ...item,
-              status: backup.status,
-              text: backup.text,
-              warning: backup.warning,
-            }
-          : item
-      );
+      const nextItems = extractResult.items.map((item, idx) => {
+        if (idx !== keyOrIndex) return item;
+        if (backup) {
+          return {
+            ...item,
+            status: backup.status,
+            text: backup.text,
+            answer: backup.answer ?? null,
+            warning: backup.warning,
+          };
+        }
+        if (item.status === 'answered') {
+          return {
+            ...item,
+            status: 'missing',
+            text: 'To be confirmed',
+            answer: null,
+            quote: '',
+            warning: null,
+          };
+        }
+        return item;
+      });
       updateExtractItems(nextItems);
       setResolvedBackups((prev) => {
         const next = { ...prev };
@@ -1103,6 +1280,7 @@ export default function ReviewBriefPage() {
 
       <ReadinessCard
         confirmedCount={readyConfirmedCount}
+        answeredCount={readyAnsweredCount}
         unclearCount={readyUnclearCount}
         missingCount={readyMissingCount}
       />
@@ -1140,22 +1318,24 @@ export default function ReviewBriefPage() {
         </section>
 
         <div className="w-full flex flex-col gap-gutter-lg min-w-0">
-          <div ref={columnsRef} className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md overflow-visible">
+          <div ref={columnsRef} className="review-columns-row overflow-visible">
             <StatusRoofCard
               title="Confirmed"
               emptyText="No confirmed items."
               items={brief.confirmed}
               sampleItems={sampleConfirmedList}
               structuredItems={confirmedItems}
+              answeredItems={extractResult ? answeredItems : sampleAnsweredList}
               headerBgClass="bg-[#4ADE80]"
               highlightColor="#4ADE80"
-              shadowStyle={{ boxShadow: '4px 4px 0px #4ADE80' }}
-              isOpen={activeColumn === 'confirmed'}
+              shadowColor="#4ADE80"
+              isActive={activeColumn === 'confirmed'}
+              isShrunk={Boolean(activeColumn && activeColumn !== 'confirmed')}
               onOpen={() => setActiveColumn('confirmed')}
               onClose={() => setActiveColumn((prev) => (prev === 'confirmed' ? null : prev))}
-              onToggle={() => setActiveColumn((prev) => (prev === 'confirmed' ? null : 'confirmed'))}
               onHoverItem={handleHoverItem}
               onUndoItem={handleUndoItem}
+              onUpdateAnswer={handleUpdateAnswer}
               resolvedKeys={extractResult ? resolvedBackups : sampleResolvedMap}
             />
             <StatusRoofCard
@@ -1166,11 +1346,11 @@ export default function ReviewBriefPage() {
               structuredItems={unclearItems}
               headerBgClass="bg-[#FACC15]"
               highlightColor="#FACC15"
-              shadowStyle={{ boxShadow: '4px 4px 0px #FACC15' }}
-              isOpen={activeColumn === 'unclear'}
+              shadowColor="#FACC15"
+              isActive={activeColumn === 'unclear'}
+              isShrunk={Boolean(activeColumn && activeColumn !== 'unclear')}
               onOpen={() => setActiveColumn('unclear')}
               onClose={() => setActiveColumn((prev) => (prev === 'unclear' ? null : prev))}
-              onToggle={() => setActiveColumn((prev) => (prev === 'unclear' ? null : 'unclear'))}
               onHoverItem={handleHoverItem}
               onResolveItem={handleResolveItem}
             />
@@ -1182,11 +1362,11 @@ export default function ReviewBriefPage() {
               structuredItems={missingItems}
               headerBgClass="bg-[#FCA5A5]"
               highlightColor="#FCA5A5"
-              shadowStyle={{ boxShadow: '4px 4px 0px #FCA5A5' }}
-              isOpen={activeColumn === 'missing'}
+              shadowColor="#FCA5A5"
+              isActive={activeColumn === 'missing'}
+              isShrunk={Boolean(activeColumn && activeColumn !== 'missing')}
               onOpen={() => setActiveColumn('missing')}
               onClose={() => setActiveColumn((prev) => (prev === 'missing' ? null : prev))}
-              onToggle={() => setActiveColumn((prev) => (prev === 'missing' ? null : 'missing'))}
               onHoverItem={handleHoverItem}
               onResolveItem={handleResolveItem}
             />

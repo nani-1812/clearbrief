@@ -79,7 +79,27 @@ function StepConnector() {
 
 export default function HomePage() {
   const stepsSectionRef = useRef(null);
+  const heroVisualRef = useRef(null);
   const [stepsVisible, setStepsVisible] = useState(false);
+  const [heroInView, setHeroInView] = useState(true);
+
+  useEffect(() => {
+    const el = heroVisualRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setHeroInView(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setHeroInView(entries.some((entry) => entry.isIntersecting));
+      },
+      { threshold: 0.05 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const el = stepsSectionRef.current;
@@ -132,60 +152,306 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="home-hero-illustration lg:col-span-6 flex justify-center">
+        <div
+          ref={heroVisualRef}
+          className={`home-hero-illustration lg:col-span-6 flex justify-center w-full min-w-0 ${
+            heroInView ? '' : 'hero-scene-paused'
+          }`}
+        >
+          <span className="sr-only">
+            Illustration showing a tangle of messy client notes straightened by a rust line and sorted into Confirmed green, Unclear yellow, and Missing red trays
+          </span>
           <svg
             viewBox="0 0 420 260"
-            className="w-full max-w-md h-auto"
+            className="hero-scene w-full max-w-md h-auto block"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
-            aria-label="Illustration of two characters exchanging a messy note that becomes a clear checklist"
+            aria-hidden="true"
+            focusable="false"
           >
-            <line x1="20" y1="230" x2="400" y2="230" stroke="#08132B" strokeOpacity="0.35" strokeWidth="1.5" strokeDasharray="5 5" />
+            <circle cx="94" cy="128" r="64" fill="#D5E8EC" fillOpacity="0.55" />
 
-            <circle cx="95" cy="145" r="46" fill="#D5E8EC" fillOpacity="0.7" />
-            <text x="54" y="84" fill="#B83B0A" fontFamily="Libre Baskerville, serif" fontSize="22" fontStyle="italic">?</text>
-            <circle cx="95" cy="100" r="22" fill="#FAF4E8" stroke="#08132B" strokeWidth="2.2" />
-            <circle cx="87" cy="99" r="5" stroke="#08132B" strokeWidth="1.8" />
-            <circle cx="103" cy="99" r="5" stroke="#08132B" strokeWidth="1.8" />
-            <line x1="92" y1="99" x2="98" y2="99" stroke="#08132B" strokeWidth="1.8" />
-            <circle cx="87" cy="99" r="1.3" fill="#08132B" />
-            <circle cx="103" cy="99" r="1.3" fill="#08132B" />
-            <path d="M89 111 Q95 107 101 111" stroke="#08132B" strokeWidth="1.8" strokeLinecap="round" />
-            <path d="M72 132 C72 124 118 124 118 132 L122 182 C110 186 80 186 68 182 Z" fill="#154E5C" stroke="#08132B" strokeWidth="2.2" />
-            <line x1="84" y1="184" x2="82" y2="226" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <line x1="106" y1="184" x2="108" y2="226" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M74 226 H86 M104 226 H116" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M118 145 Q148 146 168 134" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+            <line
+              x1="184"
+              y1="224"
+              x2="408"
+              y2="224"
+              stroke="#08132B"
+              strokeOpacity="0.35"
+              strokeWidth="1.5"
+              strokeDasharray="5 5"
+            />
+            <line
+              x1="22"
+              y1="224"
+              x2="168"
+              y2="224"
+              stroke="#08132B"
+              strokeOpacity="0.22"
+              strokeWidth="1.5"
+              strokeDasharray="4 6"
+            />
 
-            <path d="M150 62 Q210 42 268 68" stroke="#B83B0A" strokeWidth="2" strokeDasharray="5 4" strokeLinecap="round" />
-            <path d="M262 62 L270 69 L260 72" stroke="#B83B0A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <g className="hs-flat-card">
+              <rect
+                x="28"
+                y="46"
+                width="132"
+                height="136"
+                rx="8"
+                fill="#FAF4E8"
+                stroke="#08132B"
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M142 46 L160 46 L160 64 Z"
+                fill="#154E5C"
+                stroke="#08132B"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+            </g>
 
-            <path d="M168 92 L244 88 L248 186 L166 190 Z" fill="#FAF4E8" stroke="#08132B" strokeWidth="2.2" strokeLinejoin="round" />
-            <path d="M230 89 L244 88 L245 102 Z" fill="#154E5C" stroke="#08132B" strokeWidth="1.5" />
-            <path d="M180 112 Q196 106 208 112 T232 110" stroke="#08132B" strokeOpacity="0.6" strokeWidth="2" strokeLinecap="round" />
-            <path d="M208 122 V136 M203 131 L208 137 L213 131" stroke="#B83B0A" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M177 148 L181 152 L187 144" stroke="#B83B0A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="194" y1="149" x2="234" y2="148" stroke="#08132B" strokeWidth="2" strokeLinecap="round" />
-            <path d="M177 163 L181 167 L187 159" stroke="#B83B0A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="194" y1="164" x2="230" y2="163" stroke="#08132B" strokeWidth="2" strokeLinecap="round" />
-            <path d="M177 178 L181 182 L187 174" stroke="#B83B0A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="194" y1="179" x2="224" y2="178" stroke="#08132B" strokeWidth="2" strokeLinecap="round" />
+            <g className="hs-slip-1">
+              <path
+                d="M36 72 L64 66 L70 96 L40 100 Z"
+                fill="#FAF4E8"
+                stroke="#08132B"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <path d="M46 78 L58 76 M47 86 L61 84" stroke="#08132B" strokeOpacity="0.45" strokeWidth="1.6" strokeLinecap="round" />
+            </g>
+            <g className="hs-slip-2">
+              <path
+                d="M114 128 L148 122 L152 154 L118 160 Z"
+                fill="#FAF4E8"
+                stroke="#08132B"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <path d="M124 136 L140 133 M126 144 L142 141" stroke="#08132B" strokeOpacity="0.45" strokeWidth="1.6" strokeLinecap="round" />
+            </g>
 
-            <circle cx="322" cy="145" r="46" fill="#F9D8C9" fillOpacity="0.7" />
-            <path d="M356 66 L360 76 L370 80 L360 84 L356 94 L352 84 L342 80 L352 76 Z" fill="#154E5C" stroke="#08132B" strokeWidth="1.4" />
-            <circle cx="322" cy="98" r="22" fill="#FAF4E8" stroke="#08132B" strokeWidth="2.2" />
-            <path d="M302 91 C304 75 340 75 342 91" fill="#08132B" />
-            <circle cx="314" cy="98" r="2" fill="#08132B" />
-            <circle cx="330" cy="98" r="2" fill="#08132B" />
-            <path d="M314 108 Q322 115 330 108" stroke="#08132B" strokeWidth="1.8" strokeLinecap="round" />
-            <path d="M298 130 C298 122 346 122 346 130 L348 182 C334 186 310 186 296 182 Z" fill="#E9A88D" stroke="#08132B" strokeWidth="2.2" />
-            <path d="M306 126 Q322 136 338 126" stroke="#B83B0A" strokeWidth="2.2" strokeLinecap="round" />
-            <line x1="312" y1="184" x2="310" y2="226" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <line x1="334" y1="184" x2="336" y2="226" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M302 226 H314 M332 226 H344" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M298 144 Q270 144 248 134" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M346 150 L364 166" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
-            <line x1="358" y1="170" x2="372" y2="156" stroke="#B83B0A" strokeWidth="3" strokeLinecap="round" />
+            <g className="hs-tangle-drift">
+              <g className="hs-wavy hs-wavy-1">
+                <path
+                  d="M34 64 C50 52 62 76 78 62 C94 48 108 74 124 62 C132 56 138 62 144 62"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="144" cy="62" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-wavy hs-wavy-2">
+                <path
+                  d="M34 86 C48 98 66 72 82 88 C98 102 114 74 130 88 C136 92 140 84 144 84"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="144" cy="84" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-wavy hs-wavy-3">
+                <path
+                  d="M34 106 C54 92 68 118 86 104 C104 90 116 116 132 104 C138 100 141 106 144 106"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="144" cy="106" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-wavy hs-wavy-4">
+                <path
+                  d="M34 126 C52 138 66 114 84 128 C100 140 116 114 132 128 C138 132 141 128 144 128"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="144" cy="128" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-wavy hs-wavy-5">
+                <path
+                  d="M34 148 C48 134 66 160 84 146 C100 132 118 160 134 148 C139 144 142 150 144 150"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="144" cy="150" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-wavy hs-wavy-6">
+                <path
+                  d="M34 168 C52 180 68 156 86 170 C104 182 118 158 134 170 C139 172 142 170 144 170"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="144" cy="170" r="2.6" fill="#08132B" />
+              </g>
+            </g>
+
+            <g className="hs-straight-lines">
+              <g className="hs-line hs-line-1">
+                <line x1="40" y1="62" x2="144" y2="62" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="144" cy="62" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-line hs-line-2">
+                <line x1="40" y1="84" x2="144" y2="84" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="144" cy="84" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-line hs-line-3">
+                <line x1="40" y1="106" x2="144" y2="106" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="144" cy="106" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-line hs-line-4">
+                <line x1="40" y1="128" x2="144" y2="128" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="144" cy="128" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-line hs-line-5">
+                <line x1="40" y1="150" x2="144" y2="150" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="144" cy="150" r="2.6" fill="#08132B" />
+              </g>
+              <g className="hs-line hs-line-6">
+                <line x1="40" y1="170" x2="144" y2="170" stroke="#08132B" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="144" cy="170" r="2.6" fill="#08132B" />
+              </g>
+            </g>
+
+            <g className="hs-clarity-line">
+              <line
+                x1="22"
+                y1="56"
+                x2="166"
+                y2="56"
+                stroke="#B83B0A"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+              <circle cx="22" cy="56" r="3" fill="#B83B0A" />
+              <circle cx="166" cy="56" r="3" fill="#B83B0A" />
+            </g>
+
+            <g className="hs-trays">
+              <g className="hs-tray">
+                <path
+                  d="M198 140 H254 V208 C254 215 248 220 241 220 H211 C204 220 198 215 198 208 Z"
+                  fill="#FAF4E8"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+                <rect
+                  x="194"
+                  y="132"
+                  width="64"
+                  height="14"
+                  rx="6"
+                  fill="#4ADE80"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+              </g>
+
+              <g className="hs-tray">
+                <path
+                  d="M270 140 H326 V208 C326 215 320 220 313 220 H283 C276 220 270 215 270 208 Z"
+                  fill="#FAF4E8"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+                <rect
+                  x="266"
+                  y="132"
+                  width="64"
+                  height="14"
+                  rx="6"
+                  fill="#FACC15"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+              </g>
+
+              <g className="hs-tray">
+                <path
+                  d="M342 140 H398 V208 C398 215 392 220 385 220 H355 C348 220 342 215 342 208 Z"
+                  fill="#FAF4E8"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+                <rect
+                  x="338"
+                  y="132"
+                  width="64"
+                  height="14"
+                  rx="6"
+                  fill="#FCA5A5"
+                  stroke="#08132B"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+              </g>
+            </g>
+
+            <g className="hs-drop hs-drop-1">
+              <line x1="208" y1="206" x2="244" y2="206" stroke="#154E5C" strokeWidth="3.2" strokeLinecap="round" />
+            </g>
+            <g className="hs-drop hs-drop-2">
+              <line x1="208" y1="194" x2="244" y2="194" stroke="#154E5C" strokeWidth="3.2" strokeLinecap="round" />
+            </g>
+            <g className="hs-drop hs-drop-3">
+              <line x1="280" y1="206" x2="316" y2="206" stroke="#08132B" strokeWidth="3.2" strokeLinecap="round" />
+            </g>
+            <g className="hs-drop hs-drop-4">
+              <line x1="208" y1="182" x2="244" y2="182" stroke="#154E5C" strokeWidth="3.2" strokeLinecap="round" />
+            </g>
+            <g className="hs-drop hs-drop-5">
+              <line x1="352" y1="206" x2="388" y2="206" stroke="#B83B0A" strokeWidth="3.2" strokeLinecap="round" />
+            </g>
+            <g className="hs-drop hs-drop-6">
+              <line x1="280" y1="194" x2="316" y2="194" stroke="#08132B" strokeWidth="3.2" strokeLinecap="round" />
+            </g>
+
+            <path
+              d="M217 161 L223.5 167.5 L235 155"
+              pathLength="1"
+              stroke="#08132B"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="hs-icon hs-icon-check"
+            />
+            <g className="hs-icon hs-icon-question">
+              <path
+                d="M292 158 C292 152.5 304 152.5 304 158.5 C304 162.5 298 163 298 168"
+                pathLength="1"
+                stroke="#08132B"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="298" cy="174" r="1.7" fill="#08132B" />
+            </g>
+            <g className="hs-icon hs-icon-cross">
+              <path
+                d="M362 156 L378 172"
+                pathLength="1"
+                stroke="#08132B"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M378 156 L362 172"
+                pathLength="1"
+                stroke="#08132B"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </g>
           </svg>
         </div>
       </section>
