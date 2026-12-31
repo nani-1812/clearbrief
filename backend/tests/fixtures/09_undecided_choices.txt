@@ -1,0 +1,1 @@
+We need an online store for custom sneakers with Home, Catalog, Product Details, Cart, and Contact pages. We are still undecided on payment provider, delivery partners, shipping charges, return policy, and international shipping.

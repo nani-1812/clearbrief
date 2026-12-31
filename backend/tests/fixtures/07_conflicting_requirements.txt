@@ -1,0 +1,1 @@
+We want a super minimal one-page site with zero clutter, but please add 8 separate pages with animated carousels and pop-up banners on every page. No online payments needed. Also include Stripe checkout for our course bundle by July 20.

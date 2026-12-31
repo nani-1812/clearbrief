@@ -1,0 +1,1 @@
+Hi team, we want a 3-page landing site for our tutoring center: Home, Courses, and Contact. Include a callback request form and WhatsApp button. We already have the logo and course text ready to send.
